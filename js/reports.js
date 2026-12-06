@@ -34,45 +34,81 @@ const RichVineReports = (() => {
     return { startDate, endDate: today, label };
   }
 
-  // ── Print helper — uses Blob URL (works on file://, no popup permissions needed) ──
+  // ── Universal Cross-Platform Print Helper (Desktop, Tablet, iOS & Android PWA) ──
   function printHtmlDocument(html, title) {
-    try {
-      // PRIMARY: Blob URL approach — works on file://, http://, https://
-      // No popup blocker issues because we're opening a real navigatable URL
-      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-      const blobUrl = URL.createObjectURL(blob);
-      const win = window.open(blobUrl, '_blank');
-      if (win) {
-        win.focus();
-        // Revoke after enough time to load
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-        return;
+    const docTitle = String(title || "RichVine College Official Document");
+    const escTitle = docTitle.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const isStandalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+    if (!isStandalone && !isIOS) {
+      try {
+        const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+        const blobUrl = URL.createObjectURL(blob);
+        const win = window.open(blobUrl, "_blank");
+        if (win) {
+          try { win.focus(); } catch (_) {}
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+          return win;
+        }
+        URL.revokeObjectURL(blobUrl);
+      } catch (e) {
+        console.warn("Blob URL print failed:", e);
       }
-      // If window.open returns null, fall through to iframe
-      URL.revokeObjectURL(blobUrl);
-    } catch (e) {
-      console.warn('Blob URL print failed:', e);
     }
 
-    // FALLBACK: Hidden iframe (works when popup is blocked)
+    // In-App Document Preview & Print Overlay (PWA / iOS / popup-blocked fallback)
     try {
-      let iframe = document.getElementById('rv-print-frame');
-      if (iframe) iframe.remove();
-      iframe = document.createElement('iframe');
-      iframe.id = 'rv-print-frame';
-      iframe.style.cssText = 'position:fixed;width:1px;height:1px;border:none;left:-9999px;top:-9999px;opacity:0';
-      document.body.appendChild(iframe);
-      const doc = iframe.contentDocument || iframe.contentWindow.document;
-      doc.open('text/html', 'replace');
-      doc.write(html);
-      doc.close();
-      setTimeout(() => {
-        try { iframe.contentWindow.focus(); iframe.contentWindow.print(); }
-        catch(err) { alert('Could not open print dialog. Please allow popups for this page.'); }
-      }, 500);
+      let overlay = document.getElementById("rv-print-overlay");
+      if (overlay) overlay.remove();
+      overlay = document.createElement("div");
+      overlay.id = "rv-print-overlay";
+      overlay.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;background:#0f172a;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);";
+      overlay.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#0f172a;color:#fff;border-bottom:1px solid #334155;flex-shrink:0;">
+          <div style="font-weight:700;font-size:13px;display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escTitle}</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="rv-print-now-btn" style="background:#0284c7;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-weight:700;font-size:12px;cursor:pointer;min-height:40px;">Print / Save PDF</button>
+            <button type="button" id="rv-print-tab-btn" style="background:#1e293b;color:#e2e8f0;border:1px solid #475569;padding:8px 12px;border-radius:8px;font-weight:600;font-size:12px;cursor:pointer;min-height:40px;">Open Tab</button>
+            <button type="button" id="rv-print-close-btn" style="background:#dc2626;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-weight:700;font-size:12px;cursor:pointer;min-height:40px;">Close</button>
+          </div>
+        </div>
+        <iframe id="rv-print-preview-frame" title="${escTitle}" style="flex:1 1 auto;width:100%;border:none;background:#e2e8f0;-webkit-overflow-scrolling:touch;"></iframe>
+      `;
+      document.body.appendChild(overlay);
+      const frame = document.getElementById("rv-print-preview-frame");
+      try {
+        frame.srcdoc = html;
+      } catch (_) {
+        const doc = frame.contentDocument || frame.contentWindow.document;
+        doc.open("text/html", "replace");
+        doc.write(html);
+        doc.close();
+      }
+      document.getElementById("rv-print-close-btn").onclick = () => overlay.remove();
+      document.getElementById("rv-print-now-btn").onclick = () => {
+        try {
+          frame.contentWindow.focus();
+          frame.contentWindow.print();
+        } catch (err) {
+          alert("Could not open print dialog. Try Open Tab or use your browser Share/Print menu.");
+        }
+      };
+      document.getElementById("rv-print-tab-btn").onclick = () => {
+        try {
+          const b = new Blob([html], { type: "text/html;charset=utf-8" });
+          const u = URL.createObjectURL(b);
+          window.open(u, "_blank");
+          setTimeout(() => URL.revokeObjectURL(u), 60000);
+        } catch (err) {
+          alert("Could not open new tab.");
+        }
+      };
     } catch (e2) {
-      console.error('iframe print failed:', e2);
-      alert('Print failed. Please allow popups for this site and try again.');
+      console.error("Print overlay failed:", e2);
+      alert("Print failed. Please allow popups for this site and try again.");
     }
   }
 
@@ -3859,6 +3895,7 @@ const RichVineReports = (() => {
     var resumptionDate = options.resumptionDate || 'Before Resumption';
     var issueDate      = options.issueDate || new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     var studentFeeMap  = options.studentFeeMap || {};
+    var studentUniqueItemsMap = options.studentUniqueItemsMap || {};
     var additionalFees = Array.isArray(options.additionalFees) ? options.additionalFees : [];
     var termLabel      = nextTerm + (nextSession ? ' \u2014 ' + nextSession : '');
 
@@ -3876,6 +3913,10 @@ const RichVineReports = (() => {
       var nameB = (b.firstName ? (b.firstName + ' ' + (b.lastName || '')) : (b.name || '')).trim();
       return nameA.localeCompare(nameB);
     });
+
+    function esc(str) {
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
 
     function fmt(n) {
       return (Number(n) || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -3918,20 +3959,41 @@ const RichVineReports = (() => {
 
       var arrears     = getStudentArrears(s);
 
-      // Build additional fee rows
+      // Build additional fee rows (school-wide)
       var addRowsHtml = '';
       var addTotal = 0;
+      var addCount = 0;
       additionalFees.forEach(function(feeItem) {
         var feeAmt = Number(feeItem.amount) || 0;
         var feeName = (feeItem.name || '').trim();
         if (feeAmt > 0 && feeName) {
           addTotal += feeAmt;
-          addRowsHtml += '<tr><td class="item-name">' + feeName + '</td><td class="amt">' + currency + fmt(feeAmt) + '</td></tr>';
+          addCount += 1;
+          addRowsHtml += '<tr><td class="item-name">' + esc(feeName) + '</td><td class="amt">' + currency + fmt(feeAmt) + '</td></tr>';
         }
       });
 
-      var totalDue = termFee + addTotal + arrears;
+      // Build learner-specific unique item rows
+      var rawUnique = Array.isArray(studentUniqueItemsMap[s.id])
+        ? studentUniqueItemsMap[s.id]
+        : (Array.isArray(s.nextTermUniqueItems) ? s.nextTermUniqueItems : []);
+      var uniqueRowsHtml = '';
+      var uniqueTotal = 0;
+      var uniqueCount = 0;
+      rawUnique.forEach(function(uItem) {
+        var uAmt = Number(uItem.amount) || 0;
+        var uName = (uItem.name || '').trim();
+        if (uAmt > 0 && uName) {
+          uniqueTotal += uAmt;
+          uniqueCount += 1;
+          uniqueRowsHtml += '<tr class="row-unique"><td class="item-name"><span class="badge-unique">INDIVIDUAL</span> ' + esc(uName) + '</td><td class="amt">' + currency + fmt(uAmt) + '</td></tr>';
+        }
+      });
+
+      var totalDue = termFee + addTotal + uniqueTotal + arrears;
       var inWords  = amountToWords(totalDue);
+      var extraRowCount = addCount + uniqueCount;
+      var tableDensityClass = extraRowCount >= 5 ? ' ultra-compact' : (extraRowCount >= 3 ? ' compact' : '');
 
       var arrearsRow = arrears > 0
         ? '<tr class="row-arrears"><td class="item-name"><span class="badge-arrears">\u26A0 ARREARS</span> Unpaid Prior Term Balance (Carried Forward)</td><td class="amt text-red">' + currency + fmt(arrears) + '</td></tr>'
@@ -3982,7 +4044,7 @@ const RichVineReports = (() => {
         + '</div>'
 
         + '<!-- Itemized Fee Schedule -->'
-        + '<table class="inv-fee-table' + (additionalFees.length >= 3 ? ' compact' : '') + '">'
+        + '<table class="inv-fee-table' + tableDensityClass + '">'
         +   '<thead>'
         +     '<tr>'
         +       '<th>PARTICULARS / FEE BREAKDOWN</th>'
@@ -3995,6 +4057,7 @@ const RichVineReports = (() => {
         +       '<td class="amt">' + currency + fmt(termFee) + '</td>'
         +     '</tr>'
         +     addRowsHtml
+        +     uniqueRowsHtml
         +     arrearsRow
         +     '<tr class="row-total">'
         +       '<td class="total-lbl">TOTAL AMOUNT PAYABLE:</td>'
@@ -4324,6 +4387,16 @@ const RichVineReports = (() => {
       + '.inv-fee-table.compact {'
       + '  font-size: 7.8px;'
       + '}'
+      + '.inv-fee-table.ultra-compact {'
+      + '  font-size: 7px;'
+      + '}'
+      + '.inv-fee-table.ultra-compact th, .inv-fee-table.ultra-compact td {'
+      + '  padding: 1.3px 4px;'
+      + '  line-height: 1.15;'
+      + '}'
+      + '.row-unique { background: #faf5ff; }'
+      + '.row-unique .item-name { color: #5b21b6; font-weight: 700; }'
+      + '.badge-unique { background: #7c3aed; color: #fff; font-size: 6px; font-weight: 800; padding: 1px 3.5px; border-radius: 2px; margin-right: 3px; vertical-align: middle; }'
       + '.inv-fee-table th {'
       + '  background: #1e293b;'
       + '  color: #ffffff;'
@@ -4711,7 +4784,8 @@ const RichVineReports = (() => {
     printTutorialReceipt,
     printTutorialStudentStatement,
     printTutorialMonthlyNotice,
-    printStakeholdersRevenueReport
+    printStakeholdersRevenueReport,
+    printHtmlDocument
   };
 })();
 

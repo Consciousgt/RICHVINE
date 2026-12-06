@@ -377,3 +377,15 @@ body {
   background-size: 200% 100%;
   animation: bursarShimmer 3s infinite;
 }
+
+/* Form-Factor & Cross-Device Baseline */
+:root { --target-size: 24px; }
+@media (pointer: coarse) {
+  :root { --target-size: 44px; }
+  :where(button, select, textarea, input:not([type="checkbox"], [type="radio"]), [role="button"], nav a) {
+    min-block-size: var(--target-size);
+  }
+}
+img, video { max-inline-size: 100%; block-size: auto; }
+body { overflow-wrap: break-word; }
+[data-pwa-install][hidden] { display: none !important; }

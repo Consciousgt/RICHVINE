@@ -1008,11 +1008,156 @@ const RichVineApp = (() => {
     return items.reduce(function(sum, it) { return sum + it.amount; }, 0);
   }
 
+  // Per-Learner Unique Next Term Bill Items
+  function getStudentUniqueBillItems(student) {
+    if (!student || !Array.isArray(student.nextTermUniqueItems)) return [];
+    return student.nextTermUniqueItems
+      .map(function(it) {
+        return { name: String(it && it.name ? it.name : '').trim(), amount: Number(it && it.amount) || 0 };
+      })
+      .filter(function(it) { return it.name && it.amount > 0; });
+  }
+
+  function _escapeAttr(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function openStudentUniqueItemsModal(studentId) {
+    var student = RichVineDB.getStudentById(studentId);
+    if (!student) return showAlert('Learner not found.', 'error');
+    var sName = (student.firstName ? (student.firstName + ' ' + (student.lastName || '')) : (student.name || 'Learner')).trim();
+    var sClass = student.currentClass || student.class || 'Unassigned';
+
+    _setVal('sui-student-id', student.id);
+    _setText('sui-student-meta', sName + ' (' + (student.regNo || student.id) + ') • ' + sClass);
+
+    var container = document.getElementById('sui-items-container');
+    if (container) container.innerHTML = '';
+
+    var items = getStudentUniqueBillItems(student);
+    if (items.length) {
+      items.forEach(function(it) { addStudentUniqueItemRow(it.name, it.amount); });
+    } else {
+      updateStudentUniqueItemsSummary();
+    }
+    openModal('modal-student-unique-items');
+  }
+
+  function addStudentUniqueItemRow(defaultName, defaultAmount) {
+    var container = document.getElementById('sui-items-container');
+    if (!container) return;
+    var nameVal = (defaultName !== undefined && defaultName !== null) ? String(defaultName) : '';
+    var amtVal = (defaultAmount !== undefined && defaultAmount !== null && Number(defaultAmount) > 0) ? Number(defaultAmount) : '';
+
+    var div = document.createElement('div');
+    div.className = 'sui-item-row';
+    div.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #ddd6fe;border-radius:8px;padding:8px 10px';
+    div.innerHTML =
+      '<i class="fas fa-tag" style="color:#7c3aed;font-size:12px"></i>' +
+      '<input type="text" class="form-control sui-item-name" placeholder="Item Name (e.g. School Bus / Boarding / Jersey)" value="' + _escapeAttr(nameVal) + '" style="flex:2;min-width:170px;font-size:12.5px;padding:5px 8px" oninput="RichVineApp.updateStudentUniqueItemsSummary()">' +
+      '<div style="display:flex;align-items:center;gap:4px;flex:1;min-width:120px">' +
+        '<span style="font-size:12px;font-weight:700;color:#64748b">\u20a6</span>' +
+        '<input type="number" class="form-control sui-item-amount" placeholder="Amount" value="' + (amtVal !== '' ? amtVal : '') + '" min="0" step="500" style="width:100%;font-size:12.5px;padding:5px 8px;font-weight:700;text-align:right" oninput="RichVineApp.updateStudentUniqueItemsSummary()">' +
+      '</div>' +
+      '<button type="button" class="btn-icon" style="color:#dc2626;padding:4px 8px;cursor:pointer" onclick="RichVineApp.removeStudentUniqueItemRow(this)" title="Remove unique item"><i class="fas fa-trash-alt"></i></button>';
+
+    container.appendChild(div);
+    updateStudentUniqueItemsSummary();
+  }
+
+  function removeStudentUniqueItemRow(btn) {
+    var row = btn.closest('.sui-item-row');
+    if (row) {
+      row.remove();
+      updateStudentUniqueItemsSummary();
+    }
+  }
+
+  function clearStudentUniqueItemsRows() {
+    var container = document.getElementById('sui-items-container');
+    if (container) container.innerHTML = '';
+    updateStudentUniqueItemsSummary();
+  }
+
+  function _readUniqueItemsFromModal() {
+    var rows = document.querySelectorAll('.sui-item-row');
+    var items = [];
+    rows.forEach(function(row) {
+      var name = (row.querySelector('.sui-item-name')?.value || '').trim();
+      var amt = parseFloat(row.querySelector('.sui-item-amount')?.value || '0') || 0;
+      if (name && amt > 0) {
+        items.push({ name: name, amount: amt });
+      }
+    });
+    return items;
+  }
+
+  function updateStudentUniqueItemsSummary() {
+    var container = document.getElementById('sui-items-container');
+    var emptyHint = document.getElementById('sui-empty-hint');
+    var hasRows = container && container.children.length > 0;
+    if (emptyHint) emptyHint.style.display = hasRows ? 'none' : 'block';
+
+    var items = _readUniqueItemsFromModal();
+    var total = items.reduce(function(sum, it) { return sum + it.amount; }, 0);
+    var subEl = document.getElementById('sui-subtotal');
+    if (subEl) {
+      subEl.innerHTML =
+        '<span>Unique Items Subtotal (' + items.length + ' item' + (items.length === 1 ? '' : 's') + '):</span>' +
+        '<span style="font-size:15px;font-weight:900">\u20a6' + formatAmount(total, true) + '</span>';
+    }
+  }
+
+  function saveStudentUniqueItems() {
+    var studentId = document.getElementById('sui-student-id')?.value || '';
+    var student = RichVineDB.getStudentById(studentId);
+    if (!student) return showAlert('Learner not found.', 'error');
+
+    // Warn if user entered an item name without amount > 0
+    var rows = document.querySelectorAll('.sui-item-row');
+    for (var i = 0; i < rows.length; i++) {
+      var nm = (rows[i].querySelector('.sui-item-name')?.value || '').trim();
+      var am = parseFloat(rows[i].querySelector('.sui-item-amount')?.value || '0') || 0;
+      if (nm && am <= 0) {
+        return showAlert('Please enter a valid amount greater than 0 for "' + nm + '".', 'warning');
+      }
+      if (!nm && am > 0) {
+        return showAlert('Please enter an item name for the \u20a6' + formatAmount(am, true) + ' entry.', 'warning');
+      }
+    }
+
+    var items = _readUniqueItemsFromModal();
+    RichVineDB.updateStudent(studentId, { nextTermUniqueItems: items });
+
+    var sName = (student.firstName ? (student.firstName + ' ' + (student.lastName || '')) : (student.name || 'Learner')).trim();
+    var total = items.reduce(function(sum, it) { return sum + it.amount; }, 0);
+
+    var editSummaryEl = document.getElementById('edit-s-unique-items-summary');
+    if (editSummaryEl && document.getElementById('edit-s-id')?.value === studentId) {
+      editSummaryEl.textContent = items.length + ' item' + (items.length === 1 ? '' : 's') + ' (\u20a6' + formatAmount(total, true) + ')';
+    }
+
+    closeModal('modal-student-unique-items');
+    renderFeeNoticeRoster();
+    if (items.length) {
+      showToast('Saved ' + items.length + ' unique bill item(s) (\u20a6' + formatAmount(total, true) + ') for ' + sName, 'success');
+    } else {
+      showToast('Cleared unique bill items for ' + sName, 'info');
+    }
+  }
+
   // Interactive Learner Next Term Fees Worksheet
   function renderFeeNoticeRoster() {
     var tbody = document.getElementById('fn-roster-tbody');
     var countEl = document.getElementById('fn-roster-count');
     if (!tbody) return;
+
+    // Preserve any unsaved Next Term Fee edits currently in inputs
+    var unsavedFeeMap = {};
+    document.querySelectorAll('.fn-student-fee-input').forEach(function(inp) {
+      var sid = inp.getAttribute('data-student-id');
+      if (sid && inp.value !== '') unsavedFeeMap[sid] = Number(inp.value);
+    });
 
     var target = document.getElementById('fn-target-scope')?.value || 'class';
     var sectionFilter = document.getElementById('fn-section-filter')?.value || 'All';
@@ -1051,14 +1196,20 @@ const RichVineApp = (() => {
     var additionalTotal = getAdditionalFeesTotal();
 
     if (!students.length) {
-      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:16px;color:#94a3b8;font-style:italic">No active learners match the selected filter.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:16px;color:#94a3b8;font-style:italic">No active learners match the selected filter.</td></tr>';
       return;
     }
 
     tbody.innerHTML = students.map(function(s, idx) {
       var sName = (s.firstName ? (s.firstName + ' ' + (s.lastName || '')) : (s.name || '')).trim();
       var sClass = s.currentClass || s.class || '&mdash;';
-      var nextFee = (s.nextTermFee !== undefined && s.nextTermFee !== null && s.nextTermFee !== '') ? Number(s.nextTermFee) : (Number(s.termFee) || 0);
+      var nextFee = unsavedFeeMap[s.id] !== undefined
+        ? unsavedFeeMap[s.id]
+        : ((s.nextTermFee !== undefined && s.nextTermFee !== null && s.nextTermFee !== '') ? Number(s.nextTermFee) : (Number(s.termFee) || 0));
+
+      var uniqueItems = getStudentUniqueBillItems(s);
+      var uniqueTotal = uniqueItems.reduce(function(sum, it) { return sum + it.amount; }, 0);
+      var uniqueNamesPreview = uniqueItems.map(function(it) { return it.name + ' (\u20a6' + formatAmount(it.amount, false) + ')'; }).join(', ');
 
       var arrears = 0;
       if (typeof RichVineDB !== 'undefined' && typeof RichVineDB.getStudentBalance === 'function') {
@@ -1068,7 +1219,16 @@ const RichVineApp = (() => {
         arrears = Number(s.pastArrears || s.arrears) || 0;
       }
 
-      var totalRow = nextFee + additionalTotal + arrears;
+      var totalRow = nextFee + additionalTotal + uniqueTotal + arrears;
+
+      var uniqueCellHtml = uniqueItems.length
+        ? '<button type="button" class="btn-sm" style="background:#f3e8ff;color:#6d28d9;border:1px solid #c4b5fd;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;max-width:165px" onclick="RichVineApp.openStudentUniqueItemsModal(\'' + s.id + '\')" title="' + _escapeAttr(uniqueNamesPreview) + '">' +
+            '<i class="fas fa-tags"></i> ' + uniqueItems.length + ' item' + (uniqueItems.length === 1 ? '' : 's') + ' &bull; \u20a6' + formatAmount(uniqueTotal, false) +
+          '</button>' +
+          '<div style="font-size:10px;color:#6b7280;margin-top:2px;max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escapeAttr(uniqueItems.map(function(it){return it.name;}).join(', ')) + '</div>'
+        : '<button type="button" class="btn-sm" style="background:#f8fafc;color:#475569;border:1px dashed #cbd5e1;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:600;cursor:pointer" onclick="RichVineApp.openStudentUniqueItemsModal(\'' + s.id + '\')">' +
+            '<i class="fas fa-plus"></i> Unique Item' +
+          '</button>';
 
       return '<tr>' +
         '<td style="text-align:center;color:#94a3b8;font-weight:600;padding:6px 8px">' + (idx + 1) + '</td>' +
@@ -1076,8 +1236,9 @@ const RichVineApp = (() => {
         '<td style="padding:6px 8px"><span class="badge" style="background:#e0f2fe;color:#0369a1;font-size:10.5px">' + sClass + '</span></td>' +
         '<td style="padding:6px 8px;text-align:right;color:#64748b">\u20a6' + formatAmount(s.termFee || 0, true) + '</td>' +
         '<td style="padding:6px 8px;text-align:right">' +
-          '<input type="number" class="fn-student-fee-input" data-student-id="' + s.id + '" data-arrears="' + arrears + '" value="' + nextFee + '" min="0" step="500" style="width:115px;padding:3px 6px;font-size:12px;font-weight:700;color:#0d9488;border:1.5px solid #5eead4;border-radius:4px;text-align:right" oninput="RichVineApp.onRosterFeeInput(this)">' +
+          '<input type="number" class="fn-student-fee-input" data-student-id="' + s.id + '" data-arrears="' + arrears + '" data-unique-total="' + uniqueTotal + '" value="' + nextFee + '" min="0" step="500" style="width:115px;padding:3px 6px;font-size:12px;font-weight:700;color:#0d9488;border:1.5px solid #5eead4;border-radius:4px;text-align:right" oninput="RichVineApp.onRosterFeeInput(this)">' +
         '</td>' +
+        '<td style="padding:6px 8px">' + uniqueCellHtml + '</td>' +
         '<td style="padding:6px 8px;text-align:right;font-weight:700;color:' + (arrears > 0 ? '#b91c1c' : '#15803d') + '">' +
           (arrears > 0 ? '\u20a6' + formatAmount(arrears, true) : '\u2713 \u20a60.00') +
         '</td>' +
@@ -1085,7 +1246,7 @@ const RichVineApp = (() => {
           '\u20a6' + formatAmount(totalRow, true) +
         '</td>' +
         '<td style="padding:6px 8px;text-align:center">' +
-          '<button type="button" class="btn-sm" style="background:#0f766e;color:#fff;border:none;border-radius:4px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer" onclick="RichVineApp.printSingleStudentBill(\'' + s.id + '\')" title="Print Bill for ' + sName.replace(/"/g, '&quot;') + '">' +
+          '<button type="button" class="btn-sm" style="background:#0f766e;color:#fff;border:none;border-radius:4px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer" onclick="RichVineApp.printSingleStudentBill(\'' + s.id + '\')" title="Print Bill for ' + _escapeAttr(sName) + '">' +
             '<i class="fas fa-print"></i> Bill' +
           '</button>' +
         '</td>' +
@@ -1096,9 +1257,10 @@ const RichVineApp = (() => {
   function onRosterFeeInput(inputEl) {
     var studentId = inputEl.getAttribute('data-student-id');
     var arrears = Number(inputEl.getAttribute('data-arrears')) || 0;
+    var uniqueTotal = Number(inputEl.getAttribute('data-unique-total')) || 0;
     var fee = parseFloat(inputEl.value) || 0;
     var addTotal = getAdditionalFeesTotal();
-    var total = fee + addTotal + arrears;
+    var total = fee + addTotal + uniqueTotal + arrears;
     var totalCell = document.getElementById('fn-row-total-' + studentId);
     if (totalCell) {
       totalCell.textContent = '\u20a6' + formatAmount(total, true);
@@ -1140,6 +1302,8 @@ const RichVineApp = (() => {
 
     var feeMap = {};
     feeMap[studentId] = customFee;
+    var studentUniqueItemsMap = {};
+    studentUniqueItemsMap[studentId] = getStudentUniqueBillItems(student);
 
     // Auto-save customized fee to student profile in DB
     try {
@@ -1153,6 +1317,7 @@ const RichVineApp = (() => {
       nextSession: nextSession,
       resumptionDate: resumptionDate,
       studentFeeMap: feeMap,
+      studentUniqueItemsMap: studentUniqueItemsMap,
       additionalFees: additionalFees,
       bankDetails: {
         name: bankName,
@@ -1228,11 +1393,18 @@ const RichVineApp = (() => {
       }
     });
 
+    var studentUniqueItemsMap = {};
+    students.forEach(function(st) {
+      var uItems = getStudentUniqueBillItems(st);
+      if (uItems.length) studentUniqueItemsMap[st.id] = uItems;
+    });
+
     RichVineReports.printFeeNotices(students, {
       nextTerm: nextTerm,
       nextSession: nextSession,
       resumptionDate: resumptionDate,
       studentFeeMap: studentFeeMap,
+      studentUniqueItemsMap: studentUniqueItemsMap,
       additionalFees: additionalFees,
       bankDetails: {
         name: bankName,
@@ -3354,6 +3526,12 @@ const RichVineApp = (() => {
     if (nextFeeInput) {
       nextFeeInput.value = s.nextTermFee ? formatAmount(s.nextTermFee, true) : '';
       bindCurrencyInput(nextFeeInput);
+    }
+    const editUniqueSummary = document.getElementById('edit-s-unique-items-summary');
+    if (editUniqueSummary) {
+      const uItems = getStudentUniqueBillItems(s);
+      const uTot = uItems.reduce((sum, it) => sum + it.amount, 0);
+      editUniqueSummary.textContent = `${uItems.length} item${uItems.length === 1 ? '' : 's'} (\u20a6${formatAmount(uTot, true)})`;
     }
     form.querySelector('#edit-s-arrears').value = formatAmount(openingArrears || 0, true);
     bindCurrencyInput(form.querySelector('#edit-s-term-fee'));
@@ -5996,6 +6174,12 @@ const RichVineApp = (() => {
     applyBatchNextTermFee,
     printSingleStudentBill,
     generateFeeNotices,
+    openStudentUniqueItemsModal,
+    addStudentUniqueItemRow,
+    removeStudentUniqueItemRow,
+    clearStudentUniqueItemsRows,
+    updateStudentUniqueItemsSummary,
+    saveStudentUniqueItems,
     onCatReportSectionChange,
 
     onClsReportSectionChange,
@@ -6007,6 +6191,7 @@ const RichVineApp = (() => {
     getSelectedExpenseCategories,
     loadExpensesTab,
     loadOverviewTab,
+    openModal,
     closeModal,
     toggleFullyPaid,
     parseAmount,

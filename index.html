@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>RICHVINE COLLEGE - Premier Private Education | Soaring High</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220%22%22 fill=%22%230284c7%22><text y=%2226%22 font-size=%2228%22>🏛️</text></svg>">
+  <text y=%2226%22 font-size=%2228%22>🏛️</text></svg>">
   
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -36,6 +36,16 @@
   
   <!-- Custom Styles -->
   <link rel="stylesheet" href="css/custom.css">
+  <!-- Progressive Web App (Desktop, Tablet, iOS & Android) -->
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RichVine">
+  <meta name="theme-color" content="#0284c7">
+  <script defer src="js/pwa.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased selection:bg-sky-500 selection:text-white min-h-screen flex flex-col justify-between">
   <!-- Top Global BursarIQ Announcement Bar -->
@@ -107,6 +117,7 @@
 
       <!-- Public Admission Enquiries Action -->
       <div class="flex items-center space-x-3">
+        <button type="button" data-pwa-install hidden class="inline-flex items-center justify-center px-3.5 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white bg-slate-900 hover:bg-slate-800 border border-slate-700 shadow-sm transition duration-200"><i class="fas fa-download mr-1.5 text-sky-400" aria-hidden="true"></i><span>Install App</span></button>
         <a href="cbt/index.html" class="inline-flex items-center justify-center px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 shadow-sm transition duration-200">
           <i class="fas fa-laptop-code mr-1.5 text-sky-600"></i> Student CBT
         </a>
