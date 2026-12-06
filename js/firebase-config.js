@@ -10,6 +10,7 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
   doc,
+  getDoc,
   setDoc,
   deleteDoc,
   collection,
@@ -158,7 +159,7 @@ window.RichVineFirebase = {
     }
 
     // 2. Process pending offline uploads across all collections
-    const collections = ["students", "payments", "expenses", "stocks", "stockSales", "stockRestocks", "cbtSubmissions", "staff", "salaries"];
+    const collections = ["students", "payments", "expenses", "stocks", "stockSales", "stockRestocks", "sessionSnapshots", "staff", "salaries"];
     for (const colName of collections) {
       const list = Array.isArray(localDb[colName]) ? localDb[colName] : [];
       for (const item of list) {
@@ -220,7 +221,7 @@ window.RichVineFirebase = {
     this._setSyncStatus("syncing", "Syncing Cloud...");
 
     try {
-      const collections = ["students", "payments", "expenses", "stocks", "stockSales", "stockRestocks", "cbtSubmissions", "staff", "salaries"];
+      const collections = ["students", "payments", "expenses", "stocks", "stockSales", "stockRestocks", "sessionSnapshots", "staff", "salaries"];
       const localDb = window.RichVineDB ? window.RichVineDB.get() : {};
       let changed = false;
 
@@ -594,73 +595,72 @@ window.RichVineFirebase = {
     }
   },
 
-  // ── CBT Examination Submissions ─────────────────────────────────────────
-  async saveCbtSubmission(submission) {
+  // ── Multi-Session Snapshots, Config & Batch Student Sync ────────────────
+  async saveStudentsBatch(studentsList) {
+    if (!db || !Array.isArray(studentsList) || studentsList.length === 0) return;
+    const chunkSize = 400;
+    for (let i = 0; i < studentsList.length; i += chunkSize) {
+      const chunk = studentsList.slice(i, i + chunkSize);
+      try {
+        const batch = writeBatch(db);
+        const nowIso = new Date().toISOString();
+        chunk.forEach(student => {
+          if (!student || !student.id) return;
+          const clean = this._sanitize(student);
+          delete clean._pendingUpload;
+          clean.updatedAt = nowIso;
+          batch.set(doc(db, "students", student.id), clean, { merge: true });
+        });
+        await batch.commit();
+      } catch (e) {
+        console.warn("[Firebase] Batch saveStudentsBatch chunk fallback:", e.message);
+        for (const s of chunk) { await this.saveStudent(s); }
+      }
+    }
+    this._setSyncStatus("synced", "Cloud Synced");
+  },
+
+  async saveSessionSnapshot(snapshot) {
     try {
-      if (!submission || !submission.id) return;
-      const clean = this._sanitize(submission);
+      if (!snapshot || !snapshot.id) return;
+      const clean = this._sanitize(snapshot);
       clean.updatedAt = new Date().toISOString();
-      await setDoc(doc(db, "cbtSubmissions", submission.id), clean, { merge: true });
+      await setDoc(doc(db, "sessionSnapshots", snapshot.id), clean, { merge: true });
       this._setSyncStatus("synced", "Cloud Synced");
-      console.log("[Firebase] CBT submission synced to cloud:", submission.id);
     } catch (e) {
-      console.warn("[Firebase] saveCbtSubmission failed:", e.message);
+      console.warn("[Firebase] saveSessionSnapshot failed:", e.message);
     }
   },
 
-  async deleteCbtSubmission(id) {
+  async saveSchoolConfig(config) {
+    if (!db || !config) return;
     try {
-      await deleteDoc(doc(db, "cbtSubmissions", id));
-      await this.recordCloudDeletion("cbtSubmissions", id);
-      console.log("[Firebase] CBT submission permanently deleted from cloud:", id);
+      const clean = this._sanitize(config);
+      clean.updatedAt = new Date().toISOString();
+      await setDoc(doc(db, "schoolConfig", "current"), clean, { merge: true });
+      this._setSyncStatus("synced", "Cloud Synced");
     } catch (e) {
-      console.warn("[Firebase] deleteCbtSubmission failed/offline:", e.message);
-      const localDb = window.RichVineDB ? window.RichVineDB.get() : {};
-      if (!localDb._pendingDeletes) localDb._pendingDeletes = [];
-      localDb._pendingDeletes.push({ col: "cbtSubmissions", id });
-      if (window.RichVineDB) window.RichVineDB.save(localDb);
+      console.warn("[Firebase] saveSchoolConfig failed:", e.message);
+    }
+  },
+
+  async syncSchoolConfigOnly() {
+    if (!db) return;
+    try {
+      const snap = await getDoc(doc(db, "schoolConfig", "current"));
+      if (snap.exists() && window.RichVineDB) {
+        const localDb = window.RichVineDB.get();
+        localDb.config = Object.assign({}, localDb.config || {}, snap.data());
+        window.RichVineDB.save(localDb);
+      }
+    } catch (e) {
+      console.warn("[Firebase] syncSchoolConfigOnly note:", e.message);
     }
   },
 
   // ── Audit Logs (Local Storage Managed - Zero Quota Overhead) ────────────
   async saveLog(log) {
-    // Audit logs are stored & pruned in RichVineDB (localStorage).
-    // Cloud writes to Firestore "auditLogs" are disabled to protect free tier quotas.
     return Promise.resolve();
-  },
-
-  // Lightweight sync for CBT Examination Portal: protected by 6-hour cache shield
-  async syncStudentsOnly(force = false) {
-    try {
-      const localDb = window.RichVineDB ? window.RichVineDB.get() : {};
-      const localStudents = localDb.students || [];
-      const lastCbtSync = Number(localStorage.getItem("richvine_last_cbt_sync") || 0);
-      const now = Date.now();
-
-      // CBT Quota Shield: If students exist locally and were synced within 6 hours, reuse local cache
-      if (!force && localStudents.length > 0 && (now - lastCbtSync < 6 * 60 * 60 * 1000)) {
-        console.log(`[RichVine Firebase] CBT Quota Shield: Using ${localStudents.length} verified cached students.`);
-        this.ready = true;
-        return;
-      }
-
-      const snap = await getDocs(collection(db, "students"));
-      if (!snap.empty) {
-        const map = new Map();
-        snap.docs.forEach(d => map.set(d.id, { id: d.id, ...d.data() }));
-        const current = localDb.students || [];
-        const merged = current.map(s => map.has(s.id) ? { ...s, ...map.get(s.id) } : s);
-        map.forEach((val, id) => {
-          if (!merged.some(s => s.id === id)) merged.push(val);
-        });
-        localDb.students = merged;
-        if (window.RichVineDB) window.RichVineDB.save(localDb);
-        localStorage.setItem("richvine_last_cbt_sync", String(now));
-      }
-      this.ready = true;
-    } catch (e) {
-      console.warn("[Firebase] syncStudentsOnly notice:", e.message);
-    }
   },
 
   // ── Realtime Multi-Device Listeners (Cached & Debounced) ─────────────────
@@ -915,41 +915,49 @@ window.RichVineFirebase = {
       this._setSyncStatus("synced", "Cloud Synced");
     }, e => console.warn("[Realtime] expenses sync warning:", e.message));
 
-    // 7. Listen for CBT Submissions
-    onSnapshot(collection(db, "cbtSubmissions"), snap => {
+    // 7. Listen for Session Snapshots & School Config
+    onSnapshot(collection(db, "sessionSnapshots"), snap => {
       const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
       if (!localDb) return;
-      if (!localDb.cbtSubmissions) localDb.cbtSubmissions = [];
+      if (!localDb.sessionSnapshots) localDb.sessionSnapshots = [];
       let changed = false;
       const tombstones = localDb._tombstones || {};
-
       snap.docChanges().forEach(change => {
         const data = { id: change.doc.id, ...change.doc.data() };
         if (tombstones[data.id]) return;
-
         if (change.type === "added" || change.type === "modified") {
-          const idx = localDb.cbtSubmissions.findIndex(s => s.id === data.id);
+          const idx = localDb.sessionSnapshots.findIndex(s => s.id === data.id);
           if (idx === -1) {
-            localDb.cbtSubmissions.unshift(data);
+            localDb.sessionSnapshots.unshift(data);
             changed = true;
           } else {
-            localDb.cbtSubmissions[idx] = { ...localDb.cbtSubmissions[idx], ...data };
+            localDb.sessionSnapshots[idx] = { ...localDb.sessionSnapshots[idx], ...data };
             changed = true;
           }
         } else if (change.type === "removed") {
-          localDb.cbtSubmissions = localDb.cbtSubmissions.filter(s => s.id !== data.id);
+          localDb.sessionSnapshots = localDb.sessionSnapshots.filter(s => s.id !== data.id);
           changed = true;
         }
       });
-
       if (changed && window.RichVineDB) {
         window.RichVineDB.save(localDb);
         this._scheduleRefresh(() => {
-          if (callbacks.onCbtChange) callbacks.onCbtChange(localDb.cbtSubmissions);
+          if (callbacks.onSnapshotChange) callbacks.onSnapshotChange(localDb.sessionSnapshots);
         });
       }
       this._setSyncStatus("synced", "Cloud Synced");
-    }, e => console.warn("[Realtime] cbtSubmissions sync warning:", e.message));
+    }, e => console.warn("[Realtime] sessionSnapshots sync warning:", e.message));
+
+    onSnapshot(doc(db, "schoolConfig", "current"), snap => {
+      if (snap.exists() && window.RichVineDB) {
+        const localDb = window.RichVineDB.get();
+        localDb.config = Object.assign({}, localDb.config || {}, snap.data());
+        window.RichVineDB.save(localDb);
+        if (window.RichVineApp && window.RichVineApp.refreshCurrentTab) {
+          this._scheduleRefresh(() => window.RichVineApp.refreshCurrentTab());
+        }
+      }
+    }, e => console.warn("[Realtime] schoolConfig sync warning:", e.message));
 
     // 8. Listen for Staff
     onSnapshot(collection(db, "staff"), snap => {
@@ -1071,12 +1079,5 @@ if (typeof window !== "undefined") {
         window.RichVineFirebase.syncWithCloud(false);
       }
     }, 800);
-  } else if (path.includes("cbt")) {
-    setTimeout(() => {
-      if (window.RichVineFirebase && window.RichVineFirebase.syncStudentsOnly) {
-        // Cached verification with 6-hour quota shield
-        window.RichVineFirebase.syncStudentsOnly(false);
-      }
-    }, 400);
   }
 }

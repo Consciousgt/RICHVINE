@@ -1108,16 +1108,15 @@
   </div>
 
   <nav>
-    <div class="nav-section-label">Overview</div>
+    <div class="nav-section-label">Overview &amp; Accounting</div>
     <button data-tab="dashboard" class="active"><i class="fas fa-tachometer-alt"></i> Dashboard</button>
     <button data-tab="overview"><i class="fas fa-balance-scale"></i> Income &amp; Expenditure</button>
+    <button type="button" data-restricted="no-bursar" onclick="RichVineApp.openRolloverModal()"><i class="fas fa-exchange-alt" style="color:#38bdf8"></i> Rollover Term / Session</button>
 
-    <div class="nav-section-label">Learners</div>
+    <div class="nav-section-label">Learners &amp; Billing</div>
     <button data-tab="learners"><i class="fas fa-user-graduate"></i> All Learners</button>
     <button data-tab="class-hub"><i class="fas fa-school"></i> Class Hub</button>
-    <button data-tab="clearance" onclick="RichVineApp.switchTab('clearance')"><i class="fas fa-id-card"></i> Clearance</button>
-    <button data-tab="cbt-assessment" onclick="RichVineApp.switchTab('cbt-assessment')"><i class="fas fa-laptop-code" style="color:#38bdf8"></i> CBT Assessment</button>
-    <a href="cbt/index.html" target="_blank" style="display:flex;align-items:center;gap:10px;padding:8px 12px;color:#f59e0b;font-size:12px;font-weight:600;border-radius:8px;text-decoration:none;"><i class="fas fa-external-link-alt text-xs"></i> Open Student CBT</a>
+    <button data-tab="clearance" onclick="RichVineApp.switchTab('clearance')"><i class="fas fa-id-card"></i> Fee Clearance</button>
 
         <div class="nav-section-label">Tutorial &amp; Outreach</div>
     <button data-tab="tutorial" onclick="RichVineApp.switchTab('tutorial')">
@@ -1231,6 +1230,39 @@
 
 <!-- ═══════════════ MAIN CONTENT ═══════════════ -->
 <main id="main">
+
+  <!-- Global Accounting Period Switcher (Any Session / Any Term) -->
+  <div id="global-period-bar" class="period-toolbar">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <span style="display:inline-flex;align-items:center;gap:6px;background:#e0f2fe;color:#0369a1;padding:5px 10px;border-radius:8px;font-size:11.5px;font-weight:800">
+        <i class="fas fa-calendar-check"></i>
+        <span>Active Cycle: <span id="period-active-cycle-label">2026/2027 — 1st Term</span></span>
+      </span>
+      <span id="period-viewing-badge" style="font-size:11.5px;color:#475569;font-weight:600">Viewing live records</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <label style="font-size:11.5px;font-weight:700;color:#334155">Session:
+        <select id="global-session-filter" class="form-control" style="display:inline-block;width:auto;min-width:130px;margin-left:4px" onchange="RichVineApp.onGlobalPeriodChange()">
+          <option value="2026/2027">2026/2027</option>
+          <option value="All">All Sessions</option>
+        </select>
+      </label>
+      <label style="font-size:11.5px;font-weight:700;color:#334155">Term:
+        <select id="global-term-filter" class="form-control" style="display:inline-block;width:auto;min-width:115px;margin-left:4px" onchange="RichVineApp.onGlobalPeriodChange()">
+          <option value="1st Term">1st Term</option>
+          <option value="2nd Term">2nd Term</option>
+          <option value="3rd Term">3rd Term</option>
+          <option value="All">All Terms</option>
+        </select>
+      </label>
+      <button type="button" class="btn-secondary btn-sm" onclick="RichVineApp.resetGlobalPeriodFilter()" title="Return to active operating term &amp; session">
+        <i class="fas fa-sync-alt"></i> Active Cycle
+      </button>
+      <button type="button" id="btn-open-rollover" data-restricted="no-bursar" class="btn-primary btn-sm" style="background:#0f172a;border-color:#0f172a" onclick="RichVineApp.openRolloverModal()">
+        <i class="fas fa-exchange-alt"></i> Rollover Term / Session
+      </button>
+    </div>
+  </div>
 
   <!-- ─── DASHBOARD ─────────────────────────────────────────────────── -->
   <section id="view-dashboard" class="tab-section">
@@ -1455,6 +1487,19 @@
       </div>
     </div>
 
+    <!-- Archived Term / Session Closing Snapshots -->
+    <div class="panel" id="ov-snapshots-panel" style="margin-bottom:20px">
+      <div class="panel-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <h3><i class="fas fa-archive" style="color:var(--sky)"></i> &nbsp;Closed Term &amp; Session Financial Snapshots</h3>
+        <button type="button" data-restricted="no-bursar" class="btn-primary btn-sm" onclick="RichVineApp.openRolloverModal()">
+          <i class="fas fa-exchange-alt"></i> New Term / Session Rollover
+        </button>
+      </div>
+      <div class="panel-body" id="ov-snapshots-body">
+        <p style="font-size:12px;color:var(--gray-500)">No rolled-over term or session snapshots recorded yet. Use Rollover Term / Session when closing a term.</p>
+      </div>
+    </div>
+
     <div class="ov-split-grid" style="display:grid;grid-template-columns:1.5fr 1fr;gap:20px">
       <div>
         <h3 style="font-size:15px;font-weight:700;margin-bottom:10px">Section Breakdown</h3>
@@ -1480,7 +1525,7 @@
       </div>
       <div class="panel-body" style="padding:18px 20px">
         <p style="font-size:13px;color:#334155;margin-bottom:14px;line-height:1.6">
-          Download a complete, offline snapshot of all school records (learners, payments, expenses, stock inventory, and CBT scores). You can restore this backup on any device at any time, which also synchronizes records back into Cloud Firestore.
+          Download a complete, offline snapshot of all school records (learners, payments, expenses, stock inventory, staff payroll, and closed term snapshots). You can restore this backup on any device at any time, which also synchronizes records back into Cloud Firestore.
         </p>
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
           <button class="btn-primary" onclick="RichVineApp.exportDatabaseBackup()" style="background:#0284c7">
@@ -1516,6 +1561,14 @@
           </select>
           <select class="form-control" id="learner-class-filter" onchange="RichVineApp.loadLearnersTab()">
             <option value="All">All Classes</option>
+          </select>
+          <select class="form-control" id="learner-status-filter" onchange="RichVineApp.loadLearnersTab()">
+            <option value="All">All Statuses (Keep History)</option>
+            <option value="Active">Active Only</option>
+            <option value="Graduated">Graduated</option>
+            <option value="Withdrawn">Withdrawn</option>
+            <option value="Inactive">Inactive</option>
+            <option value="Suspended">Suspended</option>
           </select>
         </div>
         <div class="table-wrap">
@@ -2079,7 +2132,7 @@
             <!-- Quick Add Preset Chips -->
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
               <span style="font-size:11px;color:#64748b;align-self:center;font-weight:600">Quick Add:</span>
-              <button type="button" class="btn-sm" style="background:#ede9fe;color:#6d28d9;border:1px solid #c4b5fd;font-size:11px;padding:3px 10px;border-radius:12px;cursor:pointer" onclick="RichVineApp.addAdditionalFeeRow('ICT &amp; Digital CBT Levy', 5000)">+ ICT &amp; CBT Levy (₦5,000)</button>
+              <button type="button" class="btn-sm" style="background:#ede9fe;color:#6d28d9;border:1px solid #c4b5fd;font-size:11px;padding:3px 10px;border-radius:12px;cursor:pointer" onclick="RichVineApp.addAdditionalFeeRow('ICT &amp; Digital Resource Levy', 5000)">+ ICT &amp; Digital Levy (₦5,000)</button>
               <button type="button" class="btn-sm" style="background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;font-size:11px;padding:3px 10px;border-radius:12px;cursor:pointer" onclick="RichVineApp.addAdditionalFeeRow('School Development / PTA Levy', 3000)">+ Development / PTA (₦3,000)</button>
               <button type="button" class="btn-sm" style="background:#fef3c7;color:#b45309;border:1px solid #fde68a;font-size:11px;padding:3px 10px;border-radius:12px;cursor:pointer" onclick="RichVineApp.addAdditionalFeeRow('School Uniform &amp; Sport Wear', 12000)">+ Uniform &amp; Sport (₦12,000)</button>
               <button type="button" class="btn-sm" style="background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;font-size:11px;padding:3px 10px;border-radius:12px;cursor:pointer" onclick="RichVineApp.addAdditionalFeeRow('Textbooks &amp; Stationery Pack', 15000)">+ Textbooks &amp; Stationery (₦15,000)</button>
@@ -2503,113 +2556,6 @@
       </div>
     </div>
   </section>
-
-  <!-- ─── CBT ASSESSMENT ─────────────────────────────────────────────── -->
-  <section id="view-cbt-assessment" class="tab-section hidden">
-    <div class="panel-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:18px">
-      <h2 style="font-size:18px;font-weight:800;color:#0f172a;display:flex;align-items:center;gap:8px">
-        <i class="fas fa-laptop-code" style="color:#0284c7"></i> Student CBT Examination &amp; Assessment Records
-      </h2>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <a href="cbt/index.html" target="_blank" class="btn-primary" style="background:#0284c7;border-color:#0284c7;text-decoration:none">
-          <i class="fas fa-external-link-alt"></i> Open Student CBT Portal
-        </a>
-        <button class="btn-secondary" onclick="RichVineApp.exportCbtCsv()">
-          <i class="fas fa-file-csv"></i> Export CSV
-        </button>
-      </div>
-    </div>
-
-    <!-- CBT KPI Summary Cards -->
-    <div class="stat-grid" style="margin-bottom:20px">
-      <div class="stat-card">
-        <div class="stat-icon blue"><i class="fas fa-user-check"></i></div>
-        <div>
-          <div class="stat-value" id="cbt-kpi-total">0</div>
-          <div class="stat-label">Tests Completed</div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon green"><i class="fas fa-chart-line"></i></div>
-        <div>
-          <div class="stat-value" id="cbt-kpi-avg">0.0%</div>
-          <div class="stat-label">Average Score</div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon purple"><i class="fas fa-award"></i></div>
-        <div>
-          <div class="stat-value" id="cbt-kpi-pass">0 (0%)</div>
-          <div class="stat-label">Distinction (A1 - B3)</div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon amber"><i class="fas fa-trophy"></i></div>
-        <div>
-          <div class="stat-value" id="cbt-kpi-top">None</div>
-          <div class="stat-label">Top Performer</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Filter & Table Panel -->
-    <div class="panel">
-      <div class="panel-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-        <h3><i class="fas fa-table" style="color:#0284c7"></i> &nbsp;Candidate Results Ledger (<span id="cbt-table-count">0</span>)</h3>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <input type="text" id="cbt-search-filter" class="form-control" placeholder="Search candidate or Reg No..." style="width:200px" oninput="RichVineApp.loadCbtAssessmentTab()">
-          <select class="form-control" id="cbt-class-filter" onchange="RichVineApp.loadCbtAssessmentTab()" style="width:170px">
-            <option value="All">All Senior Classes</option>
-            <option value="SSS 1">SSS 1 (All)</option>
-            <option value="SSS 1 Science">SSS 1 Science</option>
-            <option value="SSS 1 Art">SSS 1 Art</option>
-            <option value="SSS 1 Commercial">SSS 1 Commercial</option>
-            <option value="SSS 2">SSS 2 (All)</option>
-            <option value="SSS 2 Science">SSS 2 Science</option>
-            <option value="SSS 2 Art">SSS 2 Art</option>
-            <option value="SSS 2 Commercial">SSS 2 Commercial</option>
-            <option value="SSS 3">SSS 3 (All)</option>
-            <option value="SSS 3 Science">SSS 3 Science</option>
-            <option value="SSS 3 Art">SSS 3 Art</option>
-            <option value="SSS 3 Commercial">SSS 3 Commercial</option>
-          </select>
-          <select class="form-control" id="cbt-grade-filter" onchange="RichVineApp.loadCbtAssessmentTab()" style="width:130px">
-            <option value="All">All Grades</option>
-            <option value="A1">A1 (Distinction)</option>
-            <option value="B2">B2 (Very Good)</option>
-            <option value="B3">B3 (Good)</option>
-            <option value="Credit">Credit (C4-C6)</option>
-            <option value="Pass">Pass (D7-E8)</option>
-            <option value="F9">F9 (Fail)</option>
-          </select>
-        </div>
-      </div>
-      <div class="panel-body">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Candidate &amp; Reg No</th>
-                <th>Class</th>
-                <th>Subject</th>
-                <th style="text-align:center">Score</th>
-                <th style="text-align:center">Percentage</th>
-                <th style="text-align:center">Grade</th>
-                <th style="text-align:center">Time Spent</th>
-                <th>Submitted Date</th>
-                <th style="text-align:center">Actions</th>
-              </tr>
-            </thead>
-            <tbody id="cbt-table-body">
-              <tr><td colspan="9" class="empty-cell">No CBT examination records submitted yet.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </section>
-
-
 
   <!-- ─── TUTORIAL & STAKEHOLDERS SECTION ───────────────────────────── -->
   <section id="view-tutorial" class="tab-section hidden">
@@ -3496,9 +3442,14 @@
           </div>
         </div>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="btn-secondary" onclick="RichVineApp.closeModal('modal-edit-student')">Cancel</button>
-        <button type="submit" class="btn-primary" style="background:#7c3aed"><i class="fas fa-save"></i> Save Changes</button>
+      <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <button type="button" id="edit-s-delete-btn" class="btn-secondary" style="display:none;color:#dc2626;border-color:#fecaca" onclick="RichVineApp.closeModal('modal-edit-student');RichVineApp.confirmDeleteStudent(document.getElementById('edit-s-id').value)">
+          <i class="fas fa-trash-alt"></i> Delete Duplicate (Error Only)
+        </button>
+        <div style="display:flex;gap:8px;margin-left:auto">
+          <button type="button" class="btn-secondary" onclick="RichVineApp.closeModal('modal-edit-student')">Cancel</button>
+          <button type="submit" class="btn-primary" style="background:#7c3aed"><i class="fas fa-save"></i> Save Changes</button>
+        </div>
       </div>
     </form>
   </div>
@@ -3850,7 +3801,7 @@
           </div>
           <div class="form-group full">
             <label class="form-label">Session</label>
-            <select class="form-control" disabled><option>2026/2027</option></select>
+            <select id="pay-session" class="form-control"><option value="2026/2027">2026/2027</option></select>
           </div>
         </div>
       </div>
@@ -3918,12 +3869,15 @@
       <!-- Class Specific Fee Schedule Checklist (SS3 / JSS3) -->
       <div id="profile-class-fee-schedule" style="margin-top:14px"></div>
 
-      <h4 style="margin:18px 0 10px;font-size:13px;font-weight:700">Payment Audit History</h4>
+      <div id="profile-session-history" style="margin-top:16px"></div>
+
+      <h4 style="margin:18px 0 10px;font-size:13px;font-weight:700">Complete Payment Audit History (All Sessions)</h4>
       <div id="profile-payment-history"></div>
     </div>
-    <div class="modal-footer">
+    <div class="modal-footer" style="flex-wrap:wrap;gap:8px">
       <button class="btn-secondary" id="profile-btn-statement"><i class="fas fa-print"></i> Print Statement</button>
       <button class="btn-secondary" id="profile-btn-fee-bill" style="background:#ccfbf1;color:#0f766e;border-color:#5eead4;font-weight:700"><i class="fas fa-file-invoice"></i> Print Next Term Bill</button>
+      <button class="btn-secondary" id="profile-btn-status" style="background:#fef3c7;color:#92400e;border-color:#fcd34d;font-weight:700"><i class="fas fa-user-tag"></i> Change Status</button>
       <button class="btn-secondary" id="profile-btn-edit" style="background:#ede9fe;color:#7c3aed;border-color:#c4b5fd"><i class="fas fa-edit"></i> Edit Profile</button>
       <button class="btn-primary" id="profile-btn-pass" style="background:#059669;border-color:#059669;display:none"><i class="fas fa-id-card"></i> Exam Pass</button>
       <button class="btn-primary" id="profile-btn-payment"><i class="fas fa-plus-circle"></i> Record Fee Payment</button>
@@ -4616,6 +4570,117 @@
   </div>
 </div>
 
+<!-- Native Dialog: Term / Session Financial Rollover Wizard -->
+<dialog id="modal-rollover" class="rv-dialog" aria-labelledby="rollover-modal-title" closedby="closerequest">
+  <div class="modal-header" style="background:#0f172a;color:#fff">
+    <h3 id="rollover-modal-title" style="color:#fff"><i class="fas fa-exchange-alt" style="color:#38bdf8"></i> &nbsp;Term / Academic Session Rollover Wizard</h3>
+    <button type="button" class="modal-close" style="color:#cbd5e1" onclick="RichVineApp.closeDialog('modal-rollover')" aria-label="Close">&times;</button>
+  </div>
+  <form id="rollover-form" onsubmit="RichVineApp.executeRolloverSubmit(event)" style="display:flex;flex-direction:column;overflow:hidden;flex:1 1 auto">
+    <div class="rv-dialog-body">
+      <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:12px 14px;margin-bottom:14px">
+        <div style="font-size:12px;font-weight:800;color:#0369a1;margin-bottom:4px">
+          <i class="fas fa-shield-alt"></i> Permanent Multi-Session Financial Archive Guarantee
+        </div>
+        <p style="font-size:11.5px;color:#0c4a6e;margin:0;line-height:1.45">
+          All payments, receipts, expenses, and arrears snapshots from the current cycle (<strong id="ro-current-cycle">—</strong>) are permanently archived and queryable at any time. Unpaid balances automatically roll forward into the new term's Opening Arrears.
+        </p>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+        <button type="button" class="btn-secondary btn-sm" onclick="RichVineApp.setRolloverPreset('next_term')">
+          <i class="fas fa-forward"></i> Advance to Next Term
+        </button>
+        <button type="button" class="btn-secondary btn-sm" style="background:#ecfdf5;color:#047857;border-color:#a7f3d0" onclick="RichVineApp.setRolloverPreset('next_session')">
+          <i class="fas fa-graduation-cap"></i> New Academic Session + Promote Classes
+        </button>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="ro-target-session">Target Session *</label>
+          <input id="ro-target-session" class="form-control" type="text" required placeholder="e.g. 2026/2027 or 2027/2028" oninput="RichVineApp.updateRolloverPreview()" autofocus>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="ro-target-term">Target Term *</label>
+          <select id="ro-target-term" class="form-control" onchange="RichVineApp.updateRolloverPreview()">
+            <option value="1st Term">1st Term</option>
+            <option value="2nd Term">2nd Term</option>
+            <option value="3rd Term">3rd Term</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:9px;margin-bottom:14px">
+        <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;cursor:pointer">
+          <input type="checkbox" id="ro-apply-next-bills" checked onchange="RichVineApp.updateRolloverPreview()" style="margin-top:3px">
+          <span><b>Apply Next Term Fee Bills &amp; Unique Learner Items</b> — promotes each learner's configured <code>Next Term Fee</code> + custom unique items into the new term's bill (otherwise retains current term tuition).</span>
+        </label>
+        <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;cursor:pointer">
+          <input type="checkbox" id="ro-promote-classes" onchange="RichVineApp.updateRolloverPreview()" style="margin-top:3px">
+          <span><b>Promote Active Learners to Next Class</b> — advances Active learners (e.g. JSS 1 → JSS 2, SSS 2 → SSS 3) and marks graduating <code>SSS 3</code> learners as <b>Graduated</b> (preserving all unpaid debt with ₦0 new tuition).</span>
+        </label>
+        <div id="ro-promotion-subopts" style="display:none;padding-left:24px;display:none;flex-direction:column;gap:6px;border-left:2px solid #cbd5e1;margin-left:6px">
+          <label style="display:flex;align-items:center;gap:8px;font-size:11.5px;cursor:pointer">
+            <input type="checkbox" id="ro-grad-primary6" onchange="RichVineApp.updateRolloverPreview()">
+            <span>Mark Primary 6 as Graduated (uncheck to advance Primary 6 → JSS 1A)</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:11.5px;cursor:pointer">
+            <input type="checkbox" id="ro-grad-jss3" onchange="RichVineApp.updateRolloverPreview()">
+            <span>Mark JSS 3 as Graduated (uncheck to advance JSS 3 → SSS 1)</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="rollover-preview-box" style="background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:12px 14px;font-size:12px"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn-secondary" onclick="RichVineApp.closeDialog('modal-rollover')">Cancel</button>
+      <button type="submit" id="ro-confirm-btn" class="btn-primary" style="background:#0284c7">
+        <i class="fas fa-check-circle"></i> Execute Rollover &amp; Snapshot
+      </button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Native Dialog: Update Learner Status (Preserves 100% of Financial Records) -->
+<dialog id="modal-student-status" class="rv-dialog" style="width:min(480px, 95vw)" aria-labelledby="status-modal-title" closedby="any">
+  <div class="modal-header">
+    <h3 id="status-modal-title"><i class="fas fa-user-tag" style="color:#d97706"></i> &nbsp;Update Learner Status</h3>
+    <button type="button" class="modal-close" onclick="RichVineApp.closeDialog('modal-student-status')" aria-label="Close">&times;</button>
+  </div>
+  <form id="student-status-form" onsubmit="RichVineApp.saveStudentStatusSubmit(event)" style="display:flex;flex-direction:column;overflow:hidden;flex:1 1 auto">
+    <div class="rv-dialog-body">
+      <input type="hidden" id="status-student-id">
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:12px">
+        <div style="font-weight:800;font-size:13.5px;color:#0f172a" id="status-student-name">—</div>
+        <div style="font-size:11.5px;color:#475569" id="status-student-meta">—</div>
+      </div>
+      <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:10px 12px;font-size:11.5px;color:#065f46;margin-bottom:14px">
+        <i class="fas fa-lock"></i> <b>Zero Financial Data Loss:</b> Changing a learner to <b>Withdrawn</b> or <b>Graduated</b> keeps all past payments, receipts, multi-session ledgers, and any remaining balance intact. Future term rollovers will stop charging new tuition for them.
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="status-select-val">New Learner Status *</label>
+        <select id="status-select-val" class="form-control" autofocus>
+          <option value="Active">Active (Currently Enrolled)</option>
+          <option value="Graduated">Graduated (Alumni — Financial History Kept)</option>
+          <option value="Withdrawn">Withdrawn / Left School (Financial History Kept)</option>
+          <option value="Inactive">Inactive (Financial History Kept)</option>
+          <option value="Suspended">Suspended</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="status-reason-input">Note / Reason (Optional)</label>
+        <input id="status-reason-input" class="form-control" type="text" placeholder="e.g. Completed SSS 3, Relocated, Transferred...">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn-secondary" onclick="RichVineApp.closeDialog('modal-student-status')">Cancel</button>
+      <button type="submit" class="btn-primary" style="background:#d97706;border-color:#d97706"><i class="fas fa-save"></i> Save Status</button>
+    </div>
+  </form>
+</dialog>
+
 <!-- Toast -->
 <div id="toast" class="toast"></div>
 
@@ -4637,7 +4702,7 @@
           onStudentsChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); },
           onPaymentsChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); },
           onExpensesChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); },
-          onCbtChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); },
+          onSnapshotChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); },
           onStaffChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); },
           onSalariesChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); },
           onStaffLoansChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); }

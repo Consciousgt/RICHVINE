@@ -6,6 +6,85 @@
  */
 const RichVineApp = (() => {
   let currentTab = "dashboard";
+  const _periodState = { initialized: false, session: "All", term: "All" };
+
+  function syncPeriodBar() {
+    const cfg = RichVineDB.getConfig() || {};
+    const activeSess = cfg.currentSession || "2026/2027";
+    const activeTerm = cfg.currentTerm || "1st Term";
+    if (!_periodState.initialized) {
+      _periodState.session = activeSess;
+      _periodState.term = activeTerm;
+      _periodState.initialized = true;
+    }
+
+    _setText("period-active-cycle-label", `${activeSess} — ${activeTerm}`);
+    _setText("dash-session", `${activeSess} — ${activeTerm}`);
+
+    const sessSel = document.getElementById("global-session-filter");
+    const termSel = document.getElementById("global-term-filter");
+    if (sessSel) {
+      const sessions = RichVineDB.getAvailableSessions ? RichVineDB.getAvailableSessions() : [activeSess];
+      const opts = [...new Set([activeSess, ...sessions, _periodState.session].filter(Boolean))].filter(s => s !== "All");
+      sessSel.innerHTML = opts.map(s => `<option value="${s}">${s}${s === activeSess ? " (Active)" : ""}</option>`).join("") +
+        `<option value="All">All Sessions</option>`;
+      sessSel.value = _periodState.session;
+    }
+    if (termSel) {
+      termSel.value = _periodState.term;
+    }
+
+    const viewBadge = document.getElementById("period-viewing-badge");
+    if (viewBadge) {
+      const isLive = _periodState.session === activeSess && _periodState.term === activeTerm;
+      if (isLive) {
+        viewBadge.innerHTML = '<span style="color:#059669"><i class="fas fa-circle" style="font-size:8px"></i> Live active cycle</span>';
+      } else {
+        const sLbl = _periodState.session === "All" ? "All Sessions" : _periodState.session;
+        const tLbl = _periodState.term === "All" ? "All Terms" : _periodState.term;
+        viewBadge.innerHTML = `<span style="color:#b45309;background:#fef3c7;padding:2px 8px;border-radius:6px"><i class="fas fa-history"></i> Historical View: ${sLbl} &bull; ${tLbl}</span>`;
+      }
+    }
+  }
+
+  function getSelectedPeriodFilter() {
+    syncPeriodBar();
+    return {
+      session: _periodState.session || "All",
+      term: _periodState.term || "All"
+    };
+  }
+
+  function onGlobalPeriodChange() {
+    const sessSel = document.getElementById("global-session-filter");
+    const termSel = document.getElementById("global-term-filter");
+    _periodState.session = sessSel ? sessSel.value : "All";
+    _periodState.term = termSel ? termSel.value : "All";
+    _periodState.initialized = true;
+    syncPeriodBar();
+    refreshCurrentTab();
+  }
+
+  function resetGlobalPeriodFilter() {
+    const cfg = RichVineDB.getConfig() || {};
+    _periodState.session = cfg.currentSession || "2026/2027";
+    _periodState.term = cfg.currentTerm || "1st Term";
+    _periodState.initialized = true;
+    syncPeriodBar();
+    refreshCurrentTab();
+  }
+
+  function getStatusBadgeHtml(status) {
+    const st = status || "Active";
+    const clsMap = {
+      Active: "status-pill-active",
+      Graduated: "status-pill-graduated",
+      Withdrawn: "status-pill-withdrawn",
+      Suspended: "status-pill-suspended",
+      Inactive: "status-pill-inactive"
+    };
+    return `<span class="status-pill ${clsMap[st] || 'status-pill-active'}">${st}</span>`;
+  }
 
   // ── Currency Helpers ──────────────────────────────────────────────────────
   // Parses a raw input like "150,000", "150,000.50", or 150000 into a clean float
@@ -142,10 +221,30 @@ const RichVineApp = (() => {
       }
     });
 
-    // Initialize Active Live Clock Ticker
+    // Initialize Active Live Clock Ticker & Period Bar
     _startLiveClock();
+    syncPeriodBar();
 
-    switchTab("dashboard");
+    // Enforce strict role separation (Bursar cannot view Summary Dashboard totals, Income & Expenditure, or Rollover)
+    const isBursarUser = (typeof RichVineAuth !== "undefined" && RichVineAuth.isBursar && RichVineAuth.isBursar());
+    if (isBursarUser) {
+      document.body.classList.add("bursar-restricted-mode");
+      ["dashboard", "overview"].forEach(restrictedTab => {
+        document.querySelectorAll(`[data-tab="${restrictedTab}"]`).forEach(btn => {
+          btn.style.display = "none";
+        });
+      });
+      document.querySelectorAll('[data-restricted="no-bursar"]').forEach(el => {
+        el.style.display = "none";
+      });
+      ["pay-total-shown", "exp-total-shown"].forEach(id => {
+        const totEl = document.getElementById(id);
+        if (totEl) totEl.style.display = "none";
+      });
+      switchTab("payments");
+    } else {
+      switchTab("dashboard");
+    }
   }
 
   function _startLiveClock() {
@@ -162,6 +261,10 @@ const RichVineApp = (() => {
   }
 
   function switchTab(tab) {
+    const isBursarUser = (typeof RichVineAuth !== "undefined" && RichVineAuth.isBursar && RichVineAuth.isBursar());
+    if (isBursarUser && (tab === "dashboard" || tab === "overview" || tab === "settings")) {
+      tab = "payments";
+    }
     currentTab = tab;
     document.querySelectorAll(".tab-section").forEach(s => s.classList.add("hidden"));
     const section = document.getElementById(`view-${tab}`);
@@ -170,6 +273,8 @@ const RichVineApp = (() => {
     document.querySelectorAll("[data-tab]").forEach(b => {
       b.classList.toggle("active", b.dataset.tab === tab);
     });
+
+    syncPeriodBar();
 
     if (tab === "dashboard") loadDashboard();
     else if (tab === "learners") loadLearnersTab();
@@ -180,7 +285,6 @@ const RichVineApp = (() => {
     else if (tab === "expenses") loadExpensesTab();
     else if (tab === "overview") loadOverviewTab();
     else if (tab === "stocks") loadStocksTab();
-    else if (tab === "cbt-assessment") loadCbtAssessmentTab();
     else if (tab === "salary") loadSalaryTab();
     else if (tab === "tutorial") loadTutorialTab();
 
@@ -193,8 +297,8 @@ const RichVineApp = (() => {
     // Update page title in header
     const titles = {
       dashboard: "Dashboard", overview: "Income & Expenditure", learners: "All Learners",
-      "class-hub": "Class Hub", clearance: "Clearance", payments: "Payments",
-      expenses: "Expenses", stocks: "Stock Inventory", reports: "Reports", "cbt-assessment": "CBT Assessment", salary: "Staff & Salary", tutorial: "Tutorial & Stakeholders"
+      "class-hub": "Class Hub", clearance: "Fee Clearance", payments: "Payments",
+      expenses: "Expenses", stocks: "Stock Inventory", reports: "Reports", salary: "Staff & Salary", tutorial: "Tutorial & Stakeholders"
     };
     const titleEl = document.getElementById("page-title");
     if (titleEl && titles[tab]) titleEl.textContent = titles[tab];
@@ -207,36 +311,36 @@ const RichVineApp = (() => {
 
   // ── DASHBOARD ─────────────────────────────────────────────────────────────
   function loadDashboard() {
-    const students   = RichVineDB.getStudents();
-    const payments   = RichVineDB.getPayments();
-    const expenses   = RichVineDB.getExpenses();
-    const config     = RichVineDB.getConfig();
-    const totalRev   = payments.reduce((s, p) => s + Number(p.amount), 0);
-    const totalExp   = expenses.reduce((s, e) => s + Number(e.amount), 0);
-    const netProfit  = totalRev - totalExp;
+    const pf = getSelectedPeriodFilter();
+    const students = RichVineDB.getStudents();
+    const payments = RichVineDB.getPayments(pf);
+    const config   = RichVineDB.getConfig();
 
     let totalArrearsPending = 0;
     let totalTermFeePending = 0;
     const pendingList = [];
     students.forEach(s => {
-      const b = RichVineDB.getStudentBalance(s.id);
+      const b = RichVineDB.getPeriodBalanceForStudent
+        ? RichVineDB.getPeriodBalanceForStudent(s, pf.session, pf.term)
+        : RichVineDB.getStudentBalance(s.id);
       if (b) {
-        totalArrearsPending += b.arrearsBalance;
-        totalTermFeePending += b.termFeeBalance;
+        totalArrearsPending += Number(b.arrearsBalance) || 0;
+        totalTermFeePending += Number(b.termFeeBalance) || 0;
         if (b.totalOutstanding > 0) {
-          pendingList.push(b);
+          pendingList.push({ ...b, status: s.status || "Active" });
         }
       }
     });
 
-    const fin = RichVineDB.getFinancialSummary();
+    const fin = RichVineDB.getFinancialSummary(pf);
+    const activeStudents = students.filter(s => (s.status || "Active") === "Active");
 
-    _setText("dash-total-students",          students.length);
+    _setText("dash-total-students",          `${activeStudents.length} Active / ${students.length} Total`);
     _setText("dash-total-revenue",           "₦" + formatAmount(fin.totalRevenue, true));
     _setText("dash-total-term-fees-paid",    "₦" + formatAmount(fin.totalTermFeesPaid, true));
     _setText("dash-total-arrears-recovered", "₦" + formatAmount(fin.totalArrearsRecovered, true));
     _setText("dash-total-other-fees-paid",   "₦" + formatAmount(fin.totalOtherFeesPaid, true));
-    const tutSummary = RichVineDB.getTutorialSummary ? RichVineDB.getTutorialSummary() : { totalStakeholdersRevenue: 0 };
+    const tutSummary = RichVineDB.getTutorialSummary ? RichVineDB.getTutorialSummary(pf) : { totalStakeholdersRevenue: 0 };
     _setText("dash-stakeholders-revenue",   "₦" + formatAmount(tutSummary.totalStakeholdersRevenue, true));
     _setText("dash-total-expenses",          "₦" + formatAmount(fin.totalExpenses, true));
     _setText("dash-net-profit",              "₦" + formatAmount(fin.netProfit, true));
@@ -246,8 +350,8 @@ const RichVineApp = (() => {
 
     // Section counts
     const sections = window.SCHOOL_SECTIONS || {};
-    for (const [key, sec] of Object.entries(sections)) {
-      const count = students.filter(s => s.section === key).length;
+    for (const [key] of Object.entries(sections)) {
+      const count = activeStudents.filter(s => s.section === key).length;
       _setText(`dash-count-${key}`, count);
     }
 
@@ -274,7 +378,7 @@ const RichVineApp = (() => {
         <div class="recent-pay-item">
           <div class="rp-icon" style="background:#fff3cd"><i class="fas fa-exclamation-triangle" style="color:#856404"></i></div>
           <div class="rp-info">
-            <div class="rp-name">${b.name} (${b.class})</div>
+            <div class="rp-name">${b.name} (${b.class}) ${b.status && b.status !== 'Active' ? getStatusBadgeHtml(b.status) : ''}</div>
             <div class="rp-meta">Arrears: ₦${formatAmount(b.arrearsBalance, true)} | Term Rem: ₦${formatAmount(b.termFeeBalance, true)}</div>
           </div>
           <div class="rp-amount" style="color:#b91c1c;font-weight:700">₦${formatAmount(b.totalOutstanding, true)}</div>
@@ -285,8 +389,10 @@ const RichVineApp = (() => {
 
   // ── LEARNERS TAB ─────────────────────────────────────────────────────────
   function loadLearnersTab() {
+    const pf             = getSelectedPeriodFilter();
     const sectionFilter  = document.getElementById("learner-section-filter")?.value || "All";
     const classFilter    = document.getElementById("learner-class-filter")?.value   || "All";
+    const statusFilter   = document.getElementById("learner-status-filter")?.value  || "All";
     const searchInput    = document.getElementById("learner-search")?.value.toLowerCase() || "";
 
     _populateSectionFilter("learner-section-filter", "All Sections");
@@ -294,26 +400,37 @@ const RichVineApp = (() => {
 
     const filter = {
       ...(sectionFilter !== "All" ? { section: sectionFilter } : {}),
-      ...(classFilter   !== "All" ? { class: classFilter }     : {})
+      ...(classFilter   !== "All" ? { class: classFilter }     : {}),
+      ...(statusFilter  !== "All" ? { status: statusFilter }   : {})
     };
     let students = RichVineDB.getStudents(filter);
     if (searchInput) {
       students = students.filter(s =>
-        `${s.firstName} ${s.lastName} ${s.regNo} ${s.currentClass}`.toLowerCase().includes(searchInput)
+        `${s.firstName} ${s.lastName} ${s.regNo} ${s.currentClass} ${s.status || "Active"}`.toLowerCase().includes(searchInput)
       );
     }
 
     const tbody = document.getElementById("learners-table-body");
     if (!tbody) return;
     tbody.innerHTML = students.length ? students.map(s => {
-      const bal = RichVineDB.getStudentBalance(s.id);
+      const bal = (RichVineDB.getPeriodBalanceForStudent
+        ? RichVineDB.getPeriodBalanceForStudent(s, pf.session, pf.term)
+        : null) || RichVineDB.getStudentBalance(s.id);
       const isFullyPaid = bal.totalOutstanding === 0;
+      const histCount = Array.isArray(s.financialHistory) ? s.financialHistory.length : 0;
       return `<tr>
         <td><img src="${s.avatar || 'https://via.placeholder.com/38'}" class="student-avatar-sm"> ${s.regNo}</td>
-        <td><b>${s.firstName} ${s.lastName}</b></td>
-        <td><span class="class-badge" style="background:#e0f2fe;color:#0369a1;font-weight:600;padding:2px 8px;border-radius:12px;font-size:11px">${s.currentClass}</span></td>
-        <td>${(window.getSectionByClass?.(s.currentClass)?.name) || "—"}</td>
-        <td style="font-weight:600">₦${formatAmount(s.termFee || 0, true)}</td>
+        <td>
+          <b>${s.firstName} ${s.lastName}</b>
+          <div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+            ${getStatusBadgeHtml(bal.status || s.status)}
+            ${histCount > 0 ? `<span style="font-size:10px;background:#f1f5f9;color:#475569;padding:1px 6px;border-radius:6px;cursor:pointer" onclick="RichVineApp.openStudentProfile('${s.id}')">${histCount} past term${histCount === 1 ? '' : 's'}</span>` : ''}
+            ${bal.isArchivedSnapshot ? `<span style="font-size:10px;background:#fef3c7;color:#92400e;padding:1px 6px;border-radius:6px">Snapshot</span>` : ''}
+          </div>
+        </td>
+        <td><span class="class-badge" style="background:#e0f2fe;color:#0369a1;font-weight:600;padding:2px 8px;border-radius:12px;font-size:11px">${bal.class || s.currentClass}</span></td>
+        <td>${(window.getSectionByClass?.(bal.class || s.currentClass)?.name) || "—"}</td>
+        <td style="font-weight:600">₦${formatAmount(bal.termFeeExpected || 0, true)}</td>
         <td style="color:#047857;font-weight:700">
           ₦${formatAmount(bal.termFeePaid || 0, true)}
           ${isFullyPaid ? ' <span style="font-size:10px;background:#dcfce7;color:#15803d;padding:1px 6px;border-radius:8px">Paid</span>' : ''}
@@ -328,14 +445,14 @@ const RichVineApp = (() => {
           ${bal.totalOutstanding > 0 ? "₦" + formatAmount(bal.totalOutstanding, true) : "<span class='badge badge-active'>✓ Fully Paid</span>"}
         </td>
         <td>
-          <button class="btn-icon" onclick="RichVineApp.openStudentProfile('${s.id}')" title="View Profile"><i class="fas fa-user"></i></button>
+          <button class="btn-icon" onclick="RichVineApp.openStudentProfile('${s.id}')" title="View Ledger &amp; Multi-Session History"><i class="fas fa-user"></i></button>
           <button class="btn-icon" style="color:#0f766e" onclick="RichVineApp.printSingleStudentBill('${s.id}')" title="Print Next Term Fee Bill"><i class="fas fa-file-invoice"></i></button>
           <button class="btn-icon" style="color:#7c3aed" onclick="RichVineApp.openEditStudentModal('${s.id}')" title="Edit Profile"><i class="fas fa-edit"></i></button>
           <button class="btn-icon" onclick="RichVineApp.openRecordPayment('${s.id}')" title="Record Payment"><i class="fas fa-plus-circle"></i></button>
-          <button class="btn-icon btn-danger" onclick="RichVineApp.confirmDeleteStudent('${s.id}')" title="Archive"><i class="fas fa-archive"></i></button>
+          <button class="btn-icon" style="color:#d97706" onclick="RichVineApp.openStatusModal('${s.id}')" title="Update Status (Graduated / Withdrawn / Active) — Financial Records Kept"><i class="fas fa-user-tag"></i></button>
         </td>
       </tr>`;
-    }).join("") : `<tr><td colspan="10" class="empty-cell">No learners enrolled yet. Click "Enroll Learner" above to add your first student record!</td></tr>`;
+    }).join("") : `<tr><td colspan="10" class="empty-cell">No learners found matching the selected filters.</td></tr>`;
 
     _setText("learner-count", students.length + " learner(s)");
   }
@@ -359,9 +476,10 @@ const RichVineApp = (() => {
       const grid = document.createElement("div");
       grid.className = "class-cards-grid";
 
+      const pf = getSelectedPeriodFilter();
       sec.classes.forEach(cls => {
         const students = RichVineDB.getStudents({ class: cls });
-        const payments = RichVineDB.getPayments({ class: cls });
+        const payments = RichVineDB.getPayments({ class: cls, ...pf });
         const collected = payments.reduce((s, p) => s + Number(p.amount), 0);
         let classPending = 0;
         students.forEach(s => {
@@ -762,7 +880,9 @@ const RichVineApp = (() => {
     _populateCategoryFilter("pay-category-filter", "All Categories");
 
     const { startDate, endDate } = RichVineReports.getDateRange(timeframeFilter);
+    const pf = getSelectedPeriodFilter();
     const filter = {
+      ...pf,
       ...(startDate ? { startDate, endDate } : {}),
       ...(sectionFilter  !== "All" ? { section: sectionFilter }   : {}),
       ...(classFilter    !== "All" ? { class: classFilter }       : {}),
@@ -1433,7 +1553,9 @@ const RichVineApp = (() => {
 
     const { startDate, endDate } = RichVineReports.getDateRange(timeframeFilter);
 
+    const pf = getSelectedPeriodFilter();
     const filter = {
+      ...pf,
       ...(startDate      ? { startDate, endDate }                  : {}),
       ...(periodFilter   !== "All" ? { period: periodFilter }     : {}),
       ...(categoryFilter !== "All" ? { category: categoryFilter } : {}),
@@ -1480,10 +1602,25 @@ const RichVineApp = (() => {
 
   // ── OVERVIEW: STATEMENT OF INCOME & EXPENDITURE ───────────────────────────
   function loadOverviewTab() {
+    const pf = getSelectedPeriodFilter();
     const timeframe = document.getElementById("ov-timeframe")?.value || "all";
     const { startDate, endDate, label } = RichVineReports.getDateRange(timeframe);
 
-    const baseFilter = startDate ? { startDate, endDate } : {};
+    const baseFilter = { ...pf, ...(startDate ? { startDate, endDate } : {}) };
+    const snapBody = document.getElementById("ov-snapshots-body");
+    if (snapBody && RichVineDB.getSessionSnapshots) {
+      const snaps = RichVineDB.getSessionSnapshots();
+      snapBody.innerHTML = snaps.length ? `<div tabindex="0" role="region" aria-label="Archived Term Snapshots" class="table-wrap"><table><thead><tr><th>Closed Cycle</th><th>Rolled Into</th><th>Total Revenue</th><th>Total Expenses</th><th>Net Surplus</th><th>Arrears Carried</th><th>Learners / Promo</th><th>Date</th></tr></thead><tbody>${snaps.map(sn => `<tr>
+        <td><b>${sn.session}</b> · ${sn.term}</td>
+        <td>${sn.nextSession} · ${sn.nextTerm}</td>
+        <td style="color:#15803d;font-weight:700">₦${formatAmount(sn.totalRevenue || 0, true)}</td>
+        <td style="color:#b91c1c;font-weight:700">₦${formatAmount(sn.totalExpenses || 0, true)}</td>
+        <td style="font-weight:800;color:${(sn.netProfit || 0) >= 0 ? '#15803d' : '#dc2626'}">₦${formatAmount(sn.netProfit || 0, true)}</td>
+        <td style="color:#b45309;font-weight:700">₦${formatAmount(sn.totalArrearsCarried || 0, true)}</td>
+        <td>${sn.totalStudentsSnapshotted || 0} (${sn.promotedCount || 0} promo, ${sn.graduatedCount || 0} grad)</td>
+        <td style="font-size:11px;color:#64748b">${new Date(sn.timestamp).toLocaleDateString('en-GB')}</td>
+      </tr>`).join("")}</tbody></table></div>` : '<p style="font-size:12px;color:var(--gray-500)">No rolled-over term or session snapshots recorded yet. Use Rollover Term / Session when closing a term.</p>';
+    }
     const summary    = RichVineDB.getFinancialSummary(baseFilter);
     const sections   = window.SCHOOL_SECTIONS || {};
 
@@ -2211,6 +2348,42 @@ const RichVineApp = (() => {
       }
     }
 
+    const sessHistContainer = document.getElementById("profile-session-history");
+    if (sessHistContainer) {
+      const hist = Array.isArray(student.financialHistory) ? [...student.financialHistory].reverse() : [];
+      sessHistContainer.innerHTML = `
+        <h4 style="margin:0 0 8px;font-size:13px;font-weight:700;color:#0f172a">
+          <i class="fas fa-layer-group" style="color:var(--sky)"></i> &nbsp;Session &amp; Term Ledger Snapshots (${hist.length + 1} Cycle${hist.length === 0 ? '' : 's'})
+        </h4>
+        <div tabindex="0" role="region" aria-label="Learner Financial History by Session" class="table-wrap" style="margin-bottom:8px">
+          <table>
+            <thead>
+              <tr><th>Session / Term</th><th>Class</th><th>Status</th><th>Opening Arrears</th><th>Term Tuition</th><th>Paid in Term</th><th>Closing Unpaid</th></tr>
+            </thead>
+            <tbody>
+              <tr style="background:#f0f9ff">
+                <td><b>${bal.billingSession} · ${bal.billingTerm}</b> <span style="font-size:10px;color:#0284c7">(Current)</span></td>
+                <td>${student.currentClass}</td>
+                <td>${getStatusBadgeHtml(student.status)}</td>
+                <td>₦${formatAmount(bal.openingArrears || 0, true)}</td>
+                <td>₦${formatAmount(bal.termFeeExpected || 0, true)}</td>
+                <td style="color:#15803d;font-weight:700">₦${formatAmount(bal.totalPaidThisPeriod ?? bal.termFeePaid, true)}</td>
+                <td style="color:#6d28d9;font-weight:800">₦${formatAmount(bal.totalOutstanding || 0, true)}</td>
+              </tr>
+              ${hist.map(h => `<tr>
+                <td><b>${h.session} · ${h.term}</b></td>
+                <td>${h.class || "—"}</td>
+                <td>${getStatusBadgeHtml(h.status)}</td>
+                <td>₦${formatAmount(h.openingArrears || 0, true)}</td>
+                <td>₦${formatAmount(h.termFeeExpected || 0, true)}</td>
+                <td style="color:#15803d;font-weight:600">₦${formatAmount(h.totalPaidInTerm || h.termFeePaid || 0, true)}</td>
+                <td style="font-weight:700;color:${(h.totalOutstanding || 0) > 0 ? '#b45309' : '#15803d'}">₦${formatAmount(h.totalOutstanding || 0, true)}</td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
     const histContainer = document.getElementById("profile-payment-history");
     if (histContainer) {
       histContainer.innerHTML = payments.length ? payments.map(p => `
@@ -2240,6 +2413,13 @@ const RichVineApp = (() => {
     if (feeBillBtn) {
       feeBillBtn.onclick = () => {
         printSingleStudentBill(studentId);
+      };
+    }
+    const statusBtn = document.getElementById("profile-btn-status");
+    if (statusBtn) {
+      statusBtn.onclick = () => {
+        closeModal("modal-student-profile");
+        openStatusModal(studentId);
       };
     }
     const editProfileBtn = document.getElementById("profile-btn-edit");
@@ -2898,6 +3078,16 @@ const RichVineApp = (() => {
       addPaymentItemRow({ category: isDayCare ? "daycare_fee" : "school_fees" });
     }
 
+    const cfg = RichVineDB.getConfig() || {};
+    const termSel = document.getElementById("pay-term");
+    if (termSel && cfg.currentTerm) termSel.value = cfg.currentTerm;
+    const sessSel = document.getElementById("pay-session");
+    if (sessSel) {
+      const sessions = RichVineDB.getAvailableSessions ? RichVineDB.getAvailableSessions() : [cfg.currentSession || "2026/2027"];
+      sessSel.innerHTML = [...new Set([cfg.currentSession || "2026/2027", ...sessions])].filter(s => s !== "All")
+        .map(s => `<option value="${s}">${s}</option>`).join("");
+      sessSel.value = cfg.currentSession || "2026/2027";
+    }
     const dateEl = document.getElementById("pay-date");
     if (dateEl) dateEl.value = new Date().toISOString().split("T")[0];
 
@@ -3018,7 +3208,7 @@ const RichVineApp = (() => {
         amount:        totalAmount,
         paymentMethod: form.querySelector("#pay-method").value,
         reference:     form.querySelector("#pay-reference")?.value?.trim() || "",
-        session:       RichVineDB.getConfig()?.currentSession || "2026/2027",
+        session:       form.querySelector("#pay-session")?.value || RichVineDB.getConfig()?.currentSession || "2026/2027",
         term:          form.querySelector("#pay-term").value,
         date:          form.querySelector("#pay-date").value,
         status:        "Confirmed"
@@ -3034,6 +3224,7 @@ const RichVineApp = (() => {
             quantity:        si.stockQty,
             sellingPrice:    si.stockUnitPrice,
             date:            payment.date,
+            session:         payment.session,
             term:            payment.term,
             studentId:       payment.studentId,
             studentName:     payment.studentName,
@@ -3515,11 +3706,14 @@ const RichVineApp = (() => {
       });
       classSel.appendChild(group);
     }
-    // Term fee & opening arrears
-    const arrearsPaidTotal = RichVineDB.getPayments({ studentId }).reduce((sum, p) => sum + (RichVineDB.getPaymentBreakdown(p).arrearsRecovered || 0), 0);
-    const openingArrears = (s.openingArrears !== undefined && s.openingArrears !== null)
-      ? s.openingArrears
-      : Math.round(((Number(s.arrears) || 0) + arrearsPaidTotal) * 100) / 100;
+    // Term fee & opening arrears scoped to current billing cycle
+    const currentBal = RichVineDB.getStudentBalance(studentId);
+    const openingArrears = currentBal ? currentBal.openingArrears : (Number(s.openingArrears) || 0);
+    const delBtn = document.getElementById('edit-s-delete-btn');
+    if (delBtn) {
+      const canHardDelete = typeof RichVineAuth !== "undefined" && RichVineAuth.isSuperAdmin && RichVineAuth.isSuperAdmin();
+      delBtn.style.display = canHardDelete ? 'inline-flex' : 'none';
+    }
 
     form.querySelector('#edit-s-term-fee').value = formatAmount(s.termFee || 0, true);
     const nextFeeInput = form.querySelector('#edit-s-next-term-fee');
@@ -3808,295 +4002,157 @@ const RichVineApp = (() => {
   }
 
 
-  // ── CBT ASSESSMENT ────────────────────────────────────────────────────────
-  function loadCbtAssessmentTab() {
-    const submissions = RichVineDB.getCbtSubmissions ? RichVineDB.getCbtSubmissions() : [];
-    
-    // KPI metrics
-    const totalCount = submissions.length;
-    let totalScorePercent = 0;
-    let distinctionCount = 0;
-    let topPerformer = null;
+  // ── TERM / SESSION ROLLOVER & SAFE STATUS CONTROLLER ────────────────────
+  function _openDialog(id) {
+    const dlg = document.getElementById(id);
+    if (!dlg) return;
+    if (typeof dlg.showModal === "function") {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.setAttribute("open", "open");
+    }
+  }
 
-    submissions.forEach(s => {
-      const p = Number(s.percentage) || 0;
-      totalScorePercent += p;
-      if (p >= 65) distinctionCount++;
-      if (!topPerformer || p > (Number(topPerformer.percentage) || 0)) {
-        topPerformer = s;
+  function closeDialog(id) {
+    const dlg = document.getElementById(id);
+    if (!dlg) return;
+    if (typeof dlg.close === "function") {
+      if (dlg.open) dlg.close();
+      dlg.returnValue = "";
+    } else {
+      dlg.removeAttribute("open");
+    }
+  }
+
+  function openRolloverModal() {
+    if (typeof RichVineAuth !== "undefined" && RichVineAuth.isBursar && RichVineAuth.isBursar()) {
+      return showToast("Access Restricted: Only Principal Administrator or Records Officer can roll over sessions.", "error");
+    }
+    const cfg = RichVineDB.getConfig() || {};
+    const curSess = cfg.currentSession || "2026/2027";
+    const curTerm = cfg.currentTerm || "1st Term";
+    _setText("ro-current-cycle", `${curSess} — ${curTerm}`);
+    setRolloverPreset(curTerm === "3rd Term" ? "next_session" : "next_term");
+    _openDialog("modal-rollover");
+  }
+
+  function _nextSessionString(sess) {
+    const m = String(sess || "2026/2027").match(/(\d{4})\D+(\d{4})/);
+    if (m) return `${Number(m[1]) + 1}/${Number(m[2]) + 1}`;
+    return "2027/2028";
+  }
+
+  function setRolloverPreset(preset) {
+    const cfg = RichVineDB.getConfig() || {};
+    const curSess = cfg.currentSession || "2026/2027";
+    const curTerm = cfg.currentTerm || "1st Term";
+    const sessIn = document.getElementById("ro-target-session");
+    const termSel = document.getElementById("ro-target-term");
+    const promoChk = document.getElementById("ro-promote-classes");
+    if (preset === "next_session") {
+      if (sessIn) sessIn.value = _nextSessionString(curSess);
+      if (termSel) termSel.value = "1st Term";
+      if (promoChk) promoChk.checked = true;
+    } else {
+      if (sessIn) sessIn.value = curTerm === "3rd Term" ? _nextSessionString(curSess) : curSess;
+      if (termSel) {
+        termSel.value = curTerm === "1st Term" ? "2nd Term" : (curTerm === "2nd Term" ? "3rd Term" : "1st Term");
       }
+      if (promoChk) promoChk.checked = curTerm === "3rd Term";
+    }
+    updateRolloverPreview();
+  }
+
+  function updateRolloverPreview() {
+    const promoteClasses = Boolean(document.getElementById("ro-promote-classes")?.checked);
+    const subOpts = document.getElementById("ro-promotion-subopts");
+    if (subOpts) subOpts.style.display = promoteClasses ? "flex" : "none";
+
+    const preview = RichVineDB.previewRollover({
+      targetSession: document.getElementById("ro-target-session")?.value,
+      targetTerm: document.getElementById("ro-target-term")?.value,
+      promoteClasses,
+      applyNextTermBills: Boolean(document.getElementById("ro-apply-next-bills")?.checked),
+      includeUniqueItems: true,
+      graduatePrimary6: Boolean(document.getElementById("ro-grad-primary6")?.checked),
+      graduateJss3: Boolean(document.getElementById("ro-grad-jss3")?.checked)
     });
 
-    const avgPercent = totalCount > 0 ? (totalScorePercent / totalCount).toFixed(1) : "0.0";
-    const distinctionRate = totalCount > 0 ? `${distinctionCount} (${Math.round((distinctionCount / totalCount) * 100)}%)` : "0 (0%)";
+    const box = document.getElementById("rollover-preview-box");
+    const submitBtn = document.getElementById("ro-confirm-btn");
+    if (submitBtn) submitBtn.disabled = Boolean(preview.samePeriod);
+    if (!box) return;
 
-    _setText("cbt-kpi-total", totalCount);
-    _setText("cbt-kpi-avg", avgPercent + "%");
-    _setText("cbt-kpi-pass", distinctionRate);
-    _setText("cbt-kpi-top", topPerformer ? `${topPerformer.studentName} (${topPerformer.percentage}%)` : "None yet");
-
-    // Filtering
-    const classFilter = document.getElementById("cbt-class-filter")?.value || "All";
-    const gradeFilter = document.getElementById("cbt-grade-filter")?.value || "All";
-    const searchFilter = (document.getElementById("cbt-search-filter")?.value || "").trim().toLowerCase();
-
-    let filtered = [...submissions];
-
-    if (classFilter !== "All") {
-      filtered = filtered.filter(s => {
-        if (classFilter === "SSS 1" || classFilter === "SSS 2" || classFilter === "SSS 3") {
-          return s.baseClass === classFilter || (s.studentClass && s.studentClass.startsWith(classFilter));
-        }
-        return s.studentClass === classFilter;
-      });
-    }
-
-    if (gradeFilter !== "All") {
-      if (gradeFilter === "Credit") {
-        filtered = filtered.filter(s => ["C4", "C5", "C6"].includes(s.grade));
-      } else if (gradeFilter === "Pass") {
-        filtered = filtered.filter(s => ["D7", "E8"].includes(s.grade));
-      } else {
-        filtered = filtered.filter(s => s.grade === gradeFilter);
-      }
-    }
-
-    if (searchFilter) {
-      filtered = filtered.filter(s => 
-        (s.studentName && s.studentName.toLowerCase().includes(searchFilter)) ||
-        (s.regNo && s.regNo.toLowerCase().includes(searchFilter)) ||
-        (s.studentId && s.studentId.toLowerCase().includes(searchFilter))
-      );
-    }
-
-    _setText("cbt-table-count", filtered.length);
-
-    const tbody = document.getElementById("cbt-table-body");
-    if (!tbody) return;
-
-    if (filtered.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">No CBT examination records match your filter criteria.</td></tr>';
+    if (preview.samePeriod) {
+      box.innerHTML = `<span style="color:#b91c1c;font-weight:700"><i class="fas fa-exclamation-triangle"></i> Select a different target Term or Session (currently active: ${preview.currentSession} &bull; ${preview.currentTerm}).</span>`;
       return;
     }
 
-    tbody.innerHTML = filtered.map(sub => {
-      const p = Number(sub.percentage) || 0;
-      let gradeBadgeColor = "#16a34a"; // green
-      let gradeBg = "#dcfce7";
-      if (p < 40) {
-        gradeBadgeColor = "#dc2626"; gradeBg = "#fee2e2";
-      } else if (p < 50) {
-        gradeBadgeColor = "#d97706"; gradeBg = "#fef3c7";
-      } else if (p < 65) {
-        gradeBadgeColor = "#0284c7"; gradeBg = "#e0f2fe";
-      }
-
-      const mins = Math.floor((Number(sub.timeSpentSeconds) || 0) / 60);
-      const secs = (Number(sub.timeSpentSeconds) || 0) % 60;
-      const timeSpentStr = `${mins}m ${secs}s`;
-      const dateStr = sub.submittedAt ? new Date(sub.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : (sub.timestamp ? new Date(sub.timestamp).toLocaleDateString("en-GB") : "-");
-
-      return `
-        <tr>
-          <td>
-            <strong>${_escape(sub.studentName)}</strong>
-            <div style="font-size:11px;color:#64748b">${_escape(sub.regNo || sub.studentId)}</div>
-          </td>
-          <td><span class="badge" style="background:#f1f5f9;color:#334155;font-weight:700">${_escape(sub.studentClass)}</span></td>
-          <td>${_escape(sub.subject || "General Mathematics")}</td>
-          <td style="text-align:center;font-weight:800;font-size:14px">${sub.score} / ${sub.totalQuestions}</td>
-          <td style="text-align:center;font-weight:800;color:${gradeBadgeColor}">${sub.percentage}%</td>
-          <td style="text-align:center">
-            <span style="background:${gradeBg};color:${gradeBadgeColor};padding:3px 8px;border-radius:12px;font-weight:800;font-size:11px">
-              ${_escape(sub.grade)}
-            </span>
-          </td>
-          <td style="text-align:center;color:#475569;font-size:12px">${timeSpentStr}</td>
-          <td style="color:#64748b;font-size:12px">${dateStr}</td>
-          <td style="text-align:center">
-            <div style="display:flex;gap:6px;justify-content:center">
-              <button class="btn-sm" style="background:#f1f5f9;color:#0284c7;border:1px solid #cbd5e1" onclick="RichVineApp.printCbtSlip('${sub.id}')" title="Print Result Slip">
-                <i class="fas fa-print"></i>
-              </button>
-              <button class="btn-sm" style="background:#fee2e2;color:#dc2626;border:1px solid #fca5a5" onclick="RichVineApp.resetCbtAttempt('${sub.id}', '${_escape(sub.studentName)}')" title="Reset Candidate Attempt">
-                <i class="fas fa-trash-alt"></i>
-              </button>
-            </div>
-          </td>
-        </tr>
-      `;
-    }).join("");
+    box.innerHTML = `
+      <div style="font-weight:800;color:#92400e;margin-bottom:6px">
+        Rollover Preview: ${preview.currentSession} (${preview.currentTerm}) &rarr; ${preview.targetSession} (${preview.targetTerm})
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;font-size:11.5px;color:#78350f">
+        <div>Active Continuing: <b>${preview.activeCount}</b></div>
+        <div>Already Withdrawn/Graduated: <b>${preview.exitedCount}</b> <small>(₦0 new tuition)</small></div>
+        <div>Class Promotions: <b>${preview.promotingCount}</b></div>
+        <div>New Graduates: <b>${preview.graduatingCount}</b></div>
+        <div>Unpaid Debtors Carrying: <b>${preview.debtorsCount}</b></div>
+        <div>Total Arrears Carried: <b>₦${formatAmount(preview.totalArrearsToCarry, true)}</b></div>
+        <div>Projected New Tuition: <b>₦${formatAmount(preview.totalNextTermExpected, true)}</b></div>
+        <div>Unique Bill Learners: <b>${preview.uniqueItemsAppliedCount}</b></div>
+      </div>`;
   }
 
-  function exportCbtCsv() {
-    const submissions = RichVineDB.getCbtSubmissions ? RichVineDB.getCbtSubmissions() : [];
-    if (!submissions.length) {
-      showToast("No CBT examination records available to export.", "warning");
-      return;
+  function executeRolloverSubmit(e) {
+    e.preventDefault();
+    const options = {
+      targetSession: document.getElementById("ro-target-session")?.value?.trim(),
+      targetTerm: document.getElementById("ro-target-term")?.value,
+      promoteClasses: Boolean(document.getElementById("ro-promote-classes")?.checked),
+      applyNextTermBills: Boolean(document.getElementById("ro-apply-next-bills")?.checked),
+      includeUniqueItems: true,
+      graduatePrimary6: Boolean(document.getElementById("ro-grad-primary6")?.checked),
+      graduateJss3: Boolean(document.getElementById("ro-grad-jss3")?.checked)
+    };
+    const res = RichVineDB.rolloverTermOrSession(options);
+    if (!res || !res.success) {
+      return showToast(res?.message || "Could not complete rollover.", "error");
     }
-
-    const headers = ["Student Name", "Registration No", "Class", "Base Level", "Subject", "Score", "Total Questions", "Percentage", "Grade", "Time Spent (Seconds)", "Submitted Date"];
-    const rows = submissions.map(s => [
-      `"${(s.studentName || '').replace(/"/g, '""')}"`,
-      `"${s.regNo || s.studentId || ''}"`,
-      `"${s.studentClass || ''}"`,
-      `"${s.baseClass || ''}"`,
-      `"${s.subject || 'General Mathematics'}"`,
-      s.score,
-      s.totalQuestions,
-      s.percentage,
-      `"${s.grade || ''}"`,
-      s.timeSpentSeconds || 0,
-      `"${s.submittedAt || (s.timestamp ? new Date(s.timestamp).toISOString() : '')}"`
-    ]);
-
-    const csvContent = "\uFEFF" + [headers.join(","), ...rows.map(r => r.join(","))].join("\r\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `RichVine_CBT_Results_${new Date().toISOString().split("T")[0]}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast("CBT Results exported to CSV successfully!", "success");
+    _periodState.session = options.targetSession;
+    _periodState.term = options.targetTerm;
+    _periodState.initialized = true;
+    closeDialog("modal-rollover");
+    syncPeriodBar();
+    refreshCurrentTab();
+    showToast(`✓ Rolled over to ${options.targetSession} (${options.targetTerm})! ${res.promotedCount} promoted, ${res.graduatedCount} graduated.`, "success");
   }
 
-  function printCbtSlip(id) {
-    const submissions = RichVineDB.getCbtSubmissions ? RichVineDB.getCbtSubmissions() : [];
-    const sub = submissions.find(s => s.id === id);
-    if (!sub) {
-      showToast("Examination submission not found.", "error");
-      return;
-    }
-
-    const printWindow = window.open("", "_blank");
-    if (!printWindow) {
-      showToast("Pop-up blocked. Please allow pop-ups to print result slip.", "warning");
-      return;
-    }
-
-    const mins = Math.floor((Number(sub.timeSpentSeconds) || 0) / 60);
-    const secs = (Number(sub.timeSpentSeconds) || 0) % 60;
-    const timeSpentStr = `${mins} mins ${secs} secs`;
-    const dateStr = sub.submittedAt ? new Date(sub.submittedAt).toLocaleString("en-GB") : new Date().toLocaleString("en-GB");
-
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>RichVine College — CBT Result Slip: ${_escape(sub.studentName)}</title>
-        <style>
-          body { font-family: 'Times New Roman', serif; margin: 40px; color: #111; }
-          .header { text-align: center; border-bottom: 2px solid #000; padding-bottom: 12px; margin-bottom: 20px; }
-          .header h1 { margin: 0; font-size: 24px; letter-spacing: 0.5px; }
-          .header p { margin: 3px 0; font-size: 13px; color: #444; }
-          .badge-box { background: #f1f5f9; padding: 6px; font-weight: bold; font-size: 13px; text-transform: uppercase; margin-top: 8px; border: 1px solid #ccc; }
-          table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 13px; }
-          table td { padding: 8px 6px; border-bottom: 1px solid #ddd; }
-          .score-box { border: 2px solid #000; padding: 16px; margin: 20px 0; display: flex; justify-content: space-between; align-items: center; background: #fafafa; }
-          .score-big { font-size: 28px; font-weight: bold; }
-          .signatures { margin-top: 50px; display: flex; justify-content: space-between; text-align: center; font-size: 12px; }
-          .sig-line { width: 180px; border-top: 1px solid #000; padding-top: 6px; margin-top: 50px; }
-          @media print {
-            body { margin: 20px; }
-          }
-        </style>
-      </head>
-      <body>
-        <div class="header">
-          <h1>RICHVINE COLLEGE</h1>
-          <p><strong>Motto: Soaring High</strong></p>
-          <p>5-7 Olukayode Street, Imoro, Ogijo, Shagamu - Ikorodu Road, Shagamu, Ogun State</p>
-          <p>Admin Contact: 09053126809 | Email: admissions@richvinecollege.edu.ng</p>
-          <div class="badge-box">OFFICIAL COMPUTER-BASED TEST (CBT) EXAMINATION RESULT SLIP</div>
-        </div>
-
-        <table>
-          <tr>
-            <td style="width:25%;font-weight:bold">Candidate Name:</td>
-            <td style="width:25%;font-weight:bold;font-size:14px">${_escape(sub.studentName)}</td>
-            <td style="width:25%;font-weight:bold">Registration No:</td>
-            <td style="width:25%;font-weight:bold;font-size:14px">${_escape(sub.regNo || sub.studentId)}</td>
-          </tr>
-          <tr>
-            <td style="font-weight:bold">Class & Department:</td>
-            <td>${_escape(sub.studentClass)}</td>
-            <td style="font-weight:bold">Subject:</td>
-            <td>${_escape(sub.subject || "General Mathematics")}</td>
-          </tr>
-          <tr>
-            <td style="font-weight:bold">Academic Session:</td>
-            <td>${_escape(sub.session || "2026/2027")}</td>
-            <td style="font-weight:bold">Time Allowed:</td>
-            <td>30 Minutes</td>
-          </tr>
-          <tr>
-            <td style="font-weight:bold">Date & Time:</td>
-            <td>${dateStr}</td>
-            <td style="font-weight:bold">Time Spent:</td>
-            <td>${timeSpentStr}</td>
-          </tr>
-        </table>
-
-        <div class="score-box">
-          <div>
-            <div style="font-size:12px;text-transform:uppercase;color:#555;font-weight:bold">Senior Assessment Evaluation</div>
-            <div style="font-size:18px;font-weight:bold;margin:4px 0">${_escape(sub.subject || "General Mathematics")}</div>
-            <div style="font-size:12px;color:#666">Evaluated over 40 Standard Curriculum Questions</div>
-          </div>
-          <div style="text-align:right">
-            <div style="font-size:11px;text-transform:uppercase;color:#555;font-weight:bold">Recorded Score</div>
-            <div class="score-big">${sub.score} / ${sub.totalQuestions}</div>
-            <div style="font-size:14px;font-weight:bold;color:#16a34a">${sub.percentage}% — Grade ${sub.grade}</div>
-          </div>
-        </div>
-
-        <div style="font-size:11px;border:1px solid #ccc;padding:10px;margin-bottom:20px">
-          <strong>WAEC Senior Grading System:</strong><br>
-          75% - 100% (A1 Distinction) | 70% - 74% (B2 Very Good) | 65% - 69% (B3 Good) | 50% - 64% (C4 - C6 Credit) | 40% - 49% (D7 - E8 Pass) | Below 40% (F9 Fail)
-        </div>
-
-        <div class="signatures">
-          <div>
-            <div class="sig-line">Candidate Signature</div>
-          </div>
-          <div>
-            <div class="sig-line" style="font-style:italic;color:#666">RichVine Automated Verifier</div>
-          </div>
-          <div>
-            <div class="sig-line">Principal / Exam Officer</div>
-          </div>
-        </div>
-
-        <div style="margin-top:40px;text-align:center;font-size:10px;color:#888;border-top:1px solid #eee;padding-top:8px">
-          Verified RichVine College CBT Document • Serial: ${_escape(sub.id)} • Valid across school records.
-        </div>
-      </body>
-      </html>
-    `);
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => { printWindow.print(); }, 500);
+  function openStatusModal(studentId) {
+    const s = RichVineDB.getStudentById(studentId);
+    if (!s) return;
+    const bal = RichVineDB.getStudentBalance(studentId);
+    const idEl = document.getElementById("status-student-id");
+    const selEl = document.getElementById("status-select-val");
+    const reasonEl = document.getElementById("status-reason-input");
+    if (idEl) idEl.value = s.id;
+    _setText("status-student-name", `${s.firstName} ${s.lastName} (${s.regNo})`);
+    _setText("status-student-meta", `Class: ${s.currentClass} • Total Paid Ever: ₦${formatAmount(bal?.totalPaidAll || 0, true)} • Unpaid Balance: ₦${formatAmount(bal?.totalOutstanding || 0, true)}`);
+    if (selEl) selEl.value = s.status || "Active";
+    if (reasonEl) reasonEl.value = s.statusReason || "";
+    _openDialog("modal-student-status");
   }
 
-  function resetCbtAttempt(id, studentName) {
-    const cleanName = String(studentName || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-    showConfirm(
-      `Are you sure you want to reset the examination attempt for candidate <strong>${_escape(cleanName)}</strong>?<br><small style="color:#64748b">This will permanently delete their current test record and allow them to take the test again.</small>`,
-      () => {
-        if (RichVineDB.deleteCbtSubmission) {
-          RichVineDB.deleteCbtSubmission(id);
-          // Also delete from Firebase cloud
-          if (window.RichVineFirebase && window.RichVineFirebase.deleteCbtSubmission) {
-            window.RichVineFirebase.deleteCbtSubmission(id);
-          }
-          showToast(`CBT attempt for ${cleanName} has been reset successfully.`, "success");
-          setTimeout(() => loadCbtAssessmentTab(), 800);
-        }
-      }
-    );
+  function saveStudentStatusSubmit(e) {
+    e.preventDefault();
+    const id = document.getElementById("status-student-id")?.value;
+    const status = document.getElementById("status-select-val")?.value || "Active";
+    const reason = document.getElementById("status-reason-input")?.value || "";
+    const updated = RichVineDB.setStudentStatus(id, status, reason);
+    if (!updated) return;
+    closeDialog("modal-student-status");
+    refreshCurrentTab();
+    showToast(`✓ Status updated to ${status} for ${updated.firstName} ${updated.lastName} (Financial history kept)`, "success");
   }
 
   // ── BULK CSV PAYMENT IMPORT ───────────────────────────────────────────────
@@ -4482,7 +4538,7 @@ const RichVineApp = (() => {
       stocks: data.stocks || [],
       stockSales: data.stockSales || [],
       stockRestocks: data.stockRestocks || [],
-      cbtSubmissions: data.cbtSubmissions || []
+      sessionSnapshots: data.sessionSnapshots || []
     };
     const jsonStr = JSON.stringify(cleanBackup, null, 2);
     const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8;" });
@@ -4563,14 +4619,14 @@ const RichVineApp = (() => {
               });
             }
 
-            // Merge CBT submissions
-            if (Array.isArray(imported.cbtSubmissions)) {
-              if (!db.cbtSubmissions) db.cbtSubmissions = [];
-              imported.cbtSubmissions.forEach(sub => {
-                if (!sub || !sub.id) return;
-                const idx = db.cbtSubmissions.findIndex(cur => cur.id === sub.id);
-                if (idx !== -1) db.cbtSubmissions[idx] = { ...db.cbtSubmissions[idx], ...sub };
-                else db.cbtSubmissions.push(sub);
+            // Merge session snapshots
+            if (Array.isArray(imported.sessionSnapshots)) {
+              if (!db.sessionSnapshots) db.sessionSnapshots = [];
+              imported.sessionSnapshots.forEach(sn => {
+                if (!sn || !sn.id) return;
+                const idx = db.sessionSnapshots.findIndex(cur => cur.id === sn.id);
+                if (idx !== -1) db.sessionSnapshots[idx] = { ...db.sessionSnapshots[idx], ...sn };
+                else db.sessionSnapshots.push(sn);
               });
             }
 
@@ -6097,10 +6153,16 @@ const RichVineApp = (() => {
     loadBulkCsvFile,
     parseBulkCsv,
     confirmBulkImport,
-    loadCbtAssessmentTab,
-    exportCbtCsv,
-    printCbtSlip,
-    resetCbtAttempt,
+    syncPeriodBar,
+    onGlobalPeriodChange,
+    resetGlobalPeriodFilter,
+    openRolloverModal,
+    setRolloverPreset,
+    updateRolloverPreview,
+    executeRolloverSubmit,
+    openStatusModal,
+    saveStudentStatusSubmit,
+    closeDialog,
     init,
     switchTab,
     toggleSidebar,

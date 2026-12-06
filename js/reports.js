@@ -25,13 +25,24 @@ const RichVineReports = (() => {
       startDate = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-01`;
       label = now.toLocaleString("default", { month: "long", year: "numeric" });
     } else if (timeframe === "termly") {
-      startDate = "2026-09-01";
-      label = "1st Term 2026/2027";
+      const cfg = (typeof RichVineDB !== "undefined" && RichVineDB.getConfig) ? RichVineDB.getConfig() : {};
+      startDate = null;
+      label = `${cfg.currentTerm || "1st Term"} ${cfg.currentSession || "2026/2027"}`;
     } else if (timeframe === "session") {
-      startDate = "2026-09-01";
-      label = "Full Session 2026/2027";
+      const cfg = (typeof RichVineDB !== "undefined" && RichVineDB.getConfig) ? RichVineDB.getConfig() : {};
+      startDate = null;
+      label = `Session ${cfg.currentSession || "2026/2027"}`;
     }
     return { startDate, endDate: today, label };
+  }
+
+  function getActivePeriodFilter() {
+    const sessEl = typeof document !== "undefined" ? document.getElementById("global-session-filter") : null;
+    const termEl = typeof document !== "undefined" ? document.getElementById("global-term-filter") : null;
+    const pf = {};
+    if (sessEl && sessEl.value && sessEl.value !== "All") pf.session = sessEl.value;
+    if (termEl && termEl.value && termEl.value !== "All") pf.term = termEl.value;
+    return pf;
   }
 
   // ── Universal Cross-Platform Print Helper (Desktop, Tablet, iOS & Android PWA) ──
@@ -259,8 +270,22 @@ const RichVineReports = (() => {
     const config   = RichVineDB.getConfig();
     const bal      = RichVineDB.getStudentBalance(studentId);
 
+    const sessHist = Array.isArray(student.financialHistory) ? [...student.financialHistory].reverse() : [];
+    const sessHistHtml = sessHist.length ? `
+      <h3 style="font-size:14px;margin:18px 0 8px">Archived Term &amp; Session Snapshots</h3>
+      <table style="margin-bottom:18px">
+        <tr><th>Session / Term</th><th>Class</th><th>Status</th><th>Opening Arrears</th><th>Term Tuition</th><th>Paid in Term</th><th>Closing Balance</th></tr>
+        ${sessHist.map(h => `<tr>
+          <td><b>${h.session} · ${h.term}</b></td><td>${h.class || "—"}</td><td>${h.status || "Active"}</td>
+          <td>${currency}${Number(h.openingArrears || 0).toLocaleString()}</td>
+          <td>${currency}${Number(h.termFeeExpected || 0).toLocaleString()}</td>
+          <td style="color:green;font-weight:600">${currency}${Number(h.totalPaidInTerm || h.termFeePaid || 0).toLocaleString()}</td>
+          <td style="font-weight:700;color:#b45309">${currency}${Number(h.totalOutstanding || 0).toLocaleString()}</td>
+        </tr>`).join("")}
+      </table>` : "";
+
     const rows = payments.map(p => `<tr>
-      <td>${p.receiptNo}</td><td>${p.date}</td><td><b>${p.categoryName}</b></td>
+      <td>${p.receiptNo}<br><small style="color:#64748b">${p.session || ""} · ${p.term || ""}</small></td><td>${p.date}</td><td><b>${p.categoryName}</b></td>
       <td style="color:#475569;font-size:12px">${p.description || '—'}</td>
       <td style="color:green;font-weight:600">${currency}${Number(p.amount).toLocaleString()}</td>
       <td style="color:#b45309">${p.arrearsDeducted > 0 ? currency + Number(p.arrearsDeducted).toLocaleString() : '—'}</td>
@@ -295,6 +320,7 @@ const RichVineReports = (() => {
         <div class="info-item"><b>Section:</b> ${window.getSectionByClass?.(student.currentClass)?.name || "—"}</div>
         <div class="info-item"><b>Parent:</b> ${student.parentName}</div>
         <div class="info-item"><b>Phone:</b> ${student.parentPhone}</div>
+        <div class="info-item"><b>Status:</b> ${student.status || "Active"}</div>
       </div>
 
       <div class="bal-cards" style="grid-template-columns:repeat(5,1fr)">
@@ -320,7 +346,8 @@ const RichVineReports = (() => {
         </div>
       </div>
 
-      <h3 style="font-size:14px;margin-bottom:10px">Payment History</h3>
+      ${sessHistHtml}
+      <h3 style="font-size:14px;margin-bottom:10px">Complete Payment History (All Sessions)</h3>
       <table>
         <tr><th>Receipt No</th><th>Date</th><th>Category</th><th>Amount Paid</th><th>Arrears Deducted</th><th>Term Fee Paid</th><th>Method</th></tr>
         ${rows}
@@ -342,6 +369,7 @@ const RichVineReports = (() => {
   function downloadPaymentsCSV(timeframe, sectionId, classFilter, categoryFilter) {
     const { startDate, endDate, label } = getDateRange(timeframe);
     const filter = {
+      ...getActivePeriodFilter(),
       ...(startDate ? { startDate, endDate } : {}),
       ...(sectionId && sectionId !== "All" ? { section: sectionId } : {}),
       ...(classFilter && classFilter !== "All" ? { class: classFilter } : {}),
@@ -409,6 +437,7 @@ const RichVineReports = (() => {
       ? category
       : (category && category !== 'All' && category !== 'All Categories' ? [category] : []);
     const baseFilter = {
+      ...getActivePeriodFilter(),
       ...(startDate ? { startDate, endDate } : {}),
       ...(period && period !== "All" ? { period } : {}),
       ...(section && section !== "All" ? { section } : {})
@@ -450,6 +479,7 @@ const RichVineReports = (() => {
     const { startDate, endDate, label } = getDateRange(timeframe);
     const config = RichVineDB.getConfig();
     const filter = {
+      ...getActivePeriodFilter(),
       ...(startDate ? { startDate, endDate } : {}),
       ...(sectionId && sectionId !== "All" ? { section: sectionId } : {}),
       ...(classFilter && classFilter !== "All" ? { class: classFilter } : {}),
@@ -591,12 +621,14 @@ const RichVineReports = (() => {
   function printOverviewStatement(timeframe, sectionId) {
     const { startDate, endDate, label } = getDateRange(timeframe);
     const config = RichVineDB.getConfig();
+    const pf = getActivePeriodFilter();
+    const baseOverviewFilter = { ...pf, ...(startDate ? { startDate, endDate } : {}) };
     const filter = {
-      ...(startDate ? { startDate, endDate } : {}),
+      ...baseOverviewFilter,
       ...(sectionId && sectionId !== "All" ? { section: sectionId } : {})
     };
     const summary = RichVineDB.getFinancialSummary(filter);
-    const overallSummary = RichVineDB.getFinancialSummary(startDate ? { startDate, endDate } : {});
+    const overallSummary = RichVineDB.getFinancialSummary(baseOverviewFilter);
     const sections = window.SCHOOL_SECTIONS || {};
 
     const fmt = n => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -607,7 +639,7 @@ const RichVineReports = (() => {
 
     for (const [key, sec] of Object.entries(sections)) {
       if (sectionId && sectionId !== "All" && sectionId !== key) continue;
-      const secSummary = RichVineDB.getFinancialSummary({ ...(startDate ? { startDate, endDate } : {}), section: key });
+      const secSummary = RichVineDB.getFinancialSummary({ ...baseOverviewFilter, section: key });
       totalDirect += (secSummary.directExpenses || 0);
       totalOverhead += (secSummary.allocatedOverhead || 0);
       const profitColor = secSummary.netProfit >= 0 ? "#15803d" : "#dc2626";
@@ -622,7 +654,7 @@ const RichVineReports = (() => {
       </tr>`;
     }
 
-    const genSummary = RichVineDB.getFinancialSummary({ ...(startDate ? { startDate, endDate } : {}), section: "general" });
+    const genSummary = RichVineDB.getFinancialSummary({ ...baseOverviewFilter, section: "general" });
 
     let generalRow = "";
     if (!sectionId || sectionId === "All" || sectionId === "general") {
@@ -2393,6 +2425,7 @@ const RichVineReports = (() => {
       ? category
       : (category && category !== 'All' && category !== 'All Categories' ? [category] : []);
     const baseFilter = {
+      ...getActivePeriodFilter(),
       ...(startDate ? { startDate, endDate } : {}),
       ...(period   && period   !== 'All' ? { period }   : {}),
       ...(section  && section  !== 'All' ? { section }  : {})
@@ -4725,7 +4758,7 @@ const RichVineReports = (() => {
   function printStakeholdersRevenueReport(timeframe) {
     var tf=timeframe||'all';
     var range=getDateRange(tf);
-    var filter=range.startDate?{startDate:range.startDate,endDate:range.endDate}:{};
+    var filter=Object.assign({}, getActivePeriodFilter(), range.startDate?{startDate:range.startDate,endDate:range.endDate}:{});
     var summary=RichVineDB.getTutorialSummary?RichVineDB.getTutorialSummary(filter):{};
     var payments=RichVineDB.getTutorialPayments?RichVineDB.getTutorialPayments(filter):[];
     var config=RichVineDB.getConfig();

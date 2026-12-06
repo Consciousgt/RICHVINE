@@ -64,4 +64,14 @@ class RichVineAuth {
     }
     return null;
   }
+
+  static isSuperAdmin() {
+    const user = this.getCurrentUser();
+    return Boolean(user && user.username === "admin");
+  }
+
+  static isBursar() {
+    const user = this.getCurrentUser();
+    return Boolean(user && user.username === "bursar");
+  }
 }

@@ -1,27 +1,43 @@
 rules_version = '2';
 
 // ===============================================================
-// RichVine College - Cloud Firestore Security Rules v4
+// RichVine College - Cloud Firestore Security Rules v5
 // Firebase Project: richvine-4696c
 // Academic Session: 2026/2027
-// Last Updated: 2026-10-26
-// Changelog v4:
-//   - Fixed isValidCbtSubmission: replaced incorrect `answers` (map) check
-//     with `details` (list, max 50 items) — matches actual client payload.
-//   - Added optional string validators for `gradeLabel` (0-60) and
-//     `submissionReason` (0-60) in isValidCbtSubmission.
+// Last Updated: 2026-12-06
+// Changelog v5:
+//   - Removed deprecated `cbtSubmissions` rules (RichVine refocused on
+//     School Financial, Accounting, Bookkeeping & Stock Inventory).
+//   - Updated `students` validator for permanent financial retention &
+//     term/session rollover fields (`financialHistory`, `billingSession`,
+//     `billingTerm`, `billingStartedAt`, `currentTermUniqueItems`,
+//     `nextTermFee`, `nextTermUniqueItems`, `graduatedSession`,
+//     `graduatedTerm`, `graduatedClass`, `withdrawnSession`,
+//     `withdrawnTerm`, `statusChangedAt`, `statusReason`, `openingArrears`).
+//   - Ensured `payments`, `expenses`, `stockSales`, `stockRestocks`,
+//     `salaries`, and `tutorialPayments` permit optional `term` & `session`.
+//   - Added validators and routing for `sessionSnapshots/{snapId}`,
+//     `schoolConfig/{docId}`, `staff`, `salaries`, `staffLoans`,
+//     `deletedRecords`, `tutorialStudents`, and `tutorialPayments`.
 // ===============================================================
 //
-// Collections Covered:
-// 1. `students`: Learners across Primary, Junior College, Senior College. Includes arrears balance & clearance attributes.
-// 2. `payments`: Fee transactions, multi-item receipts (items list, itemCount, description), arrears deduction tracking. Cascading deletions supported for purged students.
-// 3. `expenses`: School expenditure logs categorized across periods (daily, weekly, monthly, termly, session, one_time, onetime). Supports multi-item batches, section revenue allocation, and payment method tracking.
-// 4. `auditLogs`: Append-only security & transactional activity logs. Mutation/deletion permanently blocked.
-// 5. `clearance`: Examination clearance passes (5 per A4) and eligibility tracking.
-// 6. `stocks`: Inventory management, quantities, prices, low stock alerts.
-// 7. `stockSales`: Immutable retail sale logs linked to inventory items.
-// 8. `stockRestocks`: Immutable inventory restocking batches and supplier notes.
-// 9. `cbtSubmissions`: Student Computer Based Testing (CBT) examination submissions and scores.
+// Assumed Data Model / Collections Covered:
+// 1. `students/{studentId}`: Learners across Primary, Junior College, Senior College. Permanent financial retention, arrears, term fees, and rollover history.
+// 2. `payments/{paymentId}`: Fee transactions, multi-item receipts, arrears deduction tracking, optional `session`/`term`.
+// 3. `expenses/{expenseId}`: School expenditure logs across periods/accounts, optional `session`/`term`.
+// 4. `auditLogs/{logId}`: Append-only security & transactional activity logs. Mutation/deletion permanently blocked.
+// 5. `clearance/{clearanceId}`: Examination clearance passes and eligibility tracking.
+// 6. `stocks/{stockId}`: Inventory management, quantities, prices, low stock alerts.
+// 7. `stockSales/{saleId}`: Immutable retail sale logs linked to inventory items, optional `session`/`term`.
+// 8. `stockRestocks/{restockId}`: Immutable inventory restocking batches, optional `session`/`term`.
+// 9. `staff/{staffId}`: Staff directory, bank details, base salary, and loan summary counters.
+// 10. `salaries/{salaryId}`: Salary disbursement logs linked to expenses/loan deductions, optional `session`/`term`.
+// 11. `staffLoans/{loanId}`: Staff loan disbursements and repayment ledger entries.
+// 12. `deletedRecords/{recordId}`: Permanent deletion tombstones preventing ghost resurrection across devices.
+// 13. `tutorialStudents/{studentId}`: BECE/WAEC tutorial learners.
+// 14. `tutorialPayments/{paymentId}`: Tutorial fee payment logs, optional `session`/`term`.
+// 15. `sessionSnapshots/{snapId}`: Term/session rollover financial and enrollment snapshots.
+// 16. `schoolConfig/{docId}`: Active school configuration (e.g., `schoolConfig/current` with `currentSession`, `currentTerm`, school profile, `bankDetails`).
 // ===============================================================
 
 service cloud.firestore {
@@ -35,7 +51,7 @@ service cloud.firestore {
     // • false: Prototyping & client web admin operations enabled with full structural validation.
     // • true: Strict Firebase Auth enforcement with role/email claim checks.
     function isProductionMode() {
-      return false; 
+      return false;
     }
 
     function isAuthenticated() {
@@ -70,7 +86,7 @@ service cloud.firestore {
       return isProductionMode() ? isAuthorizedStaff() : true;
     }
 
-    // String length & presence checkers
+    // String length, number, list & presence checkers
     function validStringLength(field, minLen, maxLen) {
       return request.resource.data[field] is string &&
         request.resource.data[field].size() >= minLen &&
@@ -83,6 +99,21 @@ service cloud.firestore {
         (request.resource.data[field] is string &&
          request.resource.data[field].size() >= minLen &&
          request.resource.data[field].size() <= maxLen);
+    }
+
+    function validOptionalNumber(field, minVal, maxVal) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        (request.resource.data[field] is number &&
+         request.resource.data[field] >= minVal &&
+         request.resource.data[field] <= maxVal);
+    }
+
+    function validOptionalList(field, maxSize) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        (request.resource.data[field] is list &&
+         request.resource.data[field].size() <= maxSize);
     }
 
     // ===============================================================
@@ -107,14 +138,30 @@ service cloud.firestore {
         validOptionalString('address', 0, 250) &&
         validStringLength('enrolledDate', 8, 30) &&
         (!('status' in data) || data.status in ['Active', 'Graduated', 'Withdrawn', 'Suspended', 'Inactive']) &&
-        (!('arrears' in data) || (data.arrears is number && data.arrears >= 0)) &&
-        (!('termFee' in data) || (data.termFee is number && data.termFee >= 0)) &&
+        validOptionalNumber('arrears', 0, 100000000) &&
+        validOptionalNumber('openingArrears', 0, 100000000) &&
+        validOptionalNumber('termFee', 0, 100000000) &&
         (!('section' in data) || data.section in ['primary', 'junior', 'senior']) &&
         validOptionalString('clearanceStatus', 0, 50) &&
         validOptionalString('clearanceDate', 0, 50) &&
         validOptionalString('examPassId', 0, 50) &&
         validOptionalString('clearanceNote', 0, 250) &&
         validOptionalString('avatar', 0, 3000) &&
+        // Permanent financial retention & term/session rollover fields
+        validOptionalList('financialHistory', 100) &&
+        validOptionalString('billingSession', 0, 35) &&
+        validOptionalString('billingTerm', 0, 35) &&
+        validOptionalNumber('billingStartedAt', 0, 9999999999999) &&
+        validOptionalList('currentTermUniqueItems', 50) &&
+        validOptionalNumber('nextTermFee', 0, 100000000) &&
+        validOptionalList('nextTermUniqueItems', 50) &&
+        validOptionalString('graduatedSession', 0, 35) &&
+        validOptionalString('graduatedTerm', 0, 35) &&
+        validOptionalString('graduatedClass', 0, 50) &&
+        validOptionalString('withdrawnSession', 0, 35) &&
+        validOptionalString('withdrawnTerm', 0, 35) &&
+        validOptionalString('statusChangedAt', 0, 50) &&
+        validOptionalString('statusReason', 0, 250) &&
         validOptionalString('updatedAt', 0, 50);
     }
 
@@ -129,7 +176,7 @@ service cloud.firestore {
       return data.keys().hasAll([
           'id', 'receiptNo', 'studentId', 'studentName', 'studentClass',
           'category', 'categoryName', 'amount', 'paymentMethod',
-          'session', 'term', 'date', 'timestamp'
+          'date', 'timestamp'
         ]) &&
         data.id == paymentId &&
         validStringLength('id', 3, 50) &&
@@ -143,15 +190,15 @@ service cloud.firestore {
         (data.amount is number && data.amount > 0 && data.amount <= 100000000) &&
         validStringLength('paymentMethod', 1, 50) &&
         validOptionalString('reference', 0, 100) &&
-        validStringLength('session', 1, 20) &&
-        validStringLength('term', 1, 30) &&
+        validOptionalString('session', 0, 35) &&
+        validOptionalString('term', 0, 35) &&
         validStringLength('date', 8, 30) &&
         (!('details' in data) || data.details is map) &&
-        (!('items' in data) || (data.items is list && data.items.size() <= 50)) &&
-        (!('itemCount' in data) || (data.itemCount is number && data.itemCount >= 0)) &&
-        (!('arrearsDeducted' in data) || (data.arrearsDeducted is number && data.arrearsDeducted >= 0)) &&
-        (!('termFeePaid' in data) || (data.termFeePaid is number && data.termFeePaid >= 0)) &&
-        (!('otherFeesPaid' in data) || (data.otherFeesPaid is number && data.otherFeesPaid >= 0)) &&
+        validOptionalList('items', 50) &&
+        validOptionalNumber('itemCount', 0, 1000) &&
+        validOptionalNumber('arrearsDeducted', 0, 100000000) &&
+        validOptionalNumber('termFeePaid', 0, 100000000) &&
+        validOptionalNumber('otherFeesPaid', 0, 100000000) &&
         (!('section' in data) || data.section in ['primary', 'junior', 'senior']) &&
         validOptionalString('status', 0, 30) &&
         validOptionalString('recordedBy', 0, 100) &&
@@ -172,7 +219,7 @@ service cloud.firestore {
       let data = request.resource.data;
       return data.keys().hasAll([
           'id', 'description', 'category', 'amount', 'period',
-          'date', 'session', 'recordedBy', 'timestamp'
+          'date', 'recordedBy', 'timestamp'
         ]) &&
         data.id == expenseId &&
         validStringLength('id', 3, 70) &&
@@ -181,7 +228,7 @@ service cloud.firestore {
         (data.amount is number && data.amount > 0 && data.amount <= 1000000000) &&
         data.period in ['daily', 'weekly', 'monthly', 'termly', 'session', 'one_time', 'onetime'] &&
         validStringLength('date', 8, 35) &&
-        validStringLength('session', 1, 35) &&
+        validOptionalString('session', 0, 35) &&
         validOptionalString('term', 0, 35) &&
         validOptionalString('notes', 0, 2000) &&
         validStringLength('recordedBy', 1, 100) &&
@@ -191,8 +238,8 @@ service cloud.firestore {
         validOptionalString('accountName', 0, 100) &&
         validOptionalString('paymentMethod', 0, 50) &&
         validOptionalString('batchId', 0, 70) &&
-        (!('items' in data) || (data.items is list && data.items.size() <= 200)) &&
-        (!('itemCount' in data) || (data.itemCount is number && data.itemCount >= 0)) &&
+        validOptionalList('items', 200) &&
+        validOptionalNumber('itemCount', 0, 1000) &&
         validOptionalString('updatedAt', 0, 50);
     }
 
@@ -207,82 +254,6 @@ service cloud.firestore {
         validStringLength('action', 1, 50) &&
         validStringLength('user', 1, 100) &&
         validStringLength('details', 1, 500);
-    }
-
-    // 6. STOCKS
-    function isValidStock(stockId) {
-      let data = request.resource.data;
-      return data.keys().hasAll(['id', 'name', 'category', 'unit', 'sellingPrice', 'openingQty', 'session', 'recordedBy', 'timestamp']) &&
-        data.id == stockId &&
-        validStringLength('id', 3, 70) &&
-        validStringLength('name', 1, 200) &&
-        validStringLength('category', 1, 100) &&
-        validStringLength('unit', 1, 50) &&
-        (data.sellingPrice is number && data.sellingPrice >= 0) &&
-        (!('costPrice' in data) || (data.costPrice is number && data.costPrice >= 0)) &&
-        (data.openingQty is number && data.openingQty >= 0) &&
-        (!('quantityLeft' in data) || (data.quantityLeft is number && data.quantityLeft >= 0)) &&
-        (!('quantitySold' in data) || (data.quantitySold is number && data.quantitySold >= 0)) &&
-        (!('quantityRestocked' in data) || (data.quantityRestocked is number && data.quantityRestocked >= 0)) &&
-        (!('totalReceived' in data) || (data.totalReceived is number && data.totalReceived >= 0)) &&
-        (!('lowStockThreshold' in data) || (data.lowStockThreshold is number && data.lowStockThreshold >= 0)) &&
-        validStringLength('session', 1, 35) &&
-        validStringLength('recordedBy', 1, 100) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        (!('status' in data) || data.status in ['active', 'inactive']) &&
-        validOptionalString('stockStatus', 0, 30) &&
-        validOptionalString('description', 0, 500) &&
-        validOptionalString('term', 0, 35) &&
-        validOptionalString('updatedAt', 0, 50);
-    }
-
-    function isValidStockSale(saleId) {
-      let data = request.resource.data;
-      return data.keys().hasAll(['id', 'stockId', 'stockName', 'quantity', 'sellingPrice', 'totalRevenue', 'date', 'session', 'recordedBy', 'timestamp']) &&
-        data.id == saleId &&
-        validStringLength('id', 3, 70) &&
-        validStringLength('stockId', 3, 70) &&
-        validStringLength('stockName', 1, 200) &&
-        (data.quantity is number && data.quantity > 0) &&
-        (data.sellingPrice is number && data.sellingPrice >= 0) &&
-        (data.totalRevenue is number && data.totalRevenue >= 0) &&
-        (!('costPrice' in data) || (data.costPrice is number && data.costPrice >= 0)) &&
-        (!('totalCost' in data) || (data.totalCost is number && data.totalCost >= 0)) &&
-        (!('profit' in data) || data.profit is number) &&
-        validStringLength('date', 8, 30) &&
-        validStringLength('session', 1, 35) &&
-        validStringLength('recordedBy', 1, 100) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        validOptionalString('studentId', 0, 50) &&
-        validOptionalString('studentName', 0, 150) &&
-        validOptionalString('studentClass', 0, 50) &&
-        validOptionalString('paymentMethod', 0, 50) &&
-        validOptionalString('notes', 0, 500) &&
-        validOptionalString('term', 0, 35) &&
-        (!('isPaymentLinked' in request.resource.data) || request.resource.data.isPaymentLinked is bool) &&
-        validOptionalString('paymentId', 0, 70);
-    }
-
-    function isValidStockRestock(restockId) {
-      let data = request.resource.data;
-      return data.keys().hasAll(['id', 'stockId', 'stockName', 'quantity', 'date', 'session', 'recordedBy', 'timestamp']) &&
-        data.id == restockId &&
-        validStringLength('id', 3, 70) &&
-        validStringLength('stockId', 3, 70) &&
-        validStringLength('stockName', 1, 200) &&
-        (data.quantity is number && data.quantity > 0) &&
-        (!('costPrice' in data) || (data.costPrice is number && data.costPrice >= 0)) &&
-        (!('totalCost' in data) || (data.totalCost is number && data.totalCost >= 0)) &&
-        validStringLength('date', 8, 30) &&
-        validStringLength('session', 1, 35) &&
-        validStringLength('recordedBy', 1, 100) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        validOptionalString('supplier', 0, 200) &&
-        validOptionalString('invoiceNo', 0, 100) &&
-        validOptionalString('notes', 0, 500) &&
-        validOptionalString('term', 0, 35) &&
-        (!('isPaymentLinked' in request.resource.data) || request.resource.data.isPaymentLinked is bool) &&
-        validOptionalString('paymentId', 0, 70);
     }
 
     // 5. CLEARANCE PASSES
@@ -302,38 +273,267 @@ service cloud.firestore {
         validOptionalString('status', 0, 30);
     }
 
-    // 9. CBT SUBMISSIONS
-    function isValidCbtSubmission(submissionId) {
+    // 6. STOCKS
+    function isValidStock(stockId) {
       let data = request.resource.data;
-      return data.keys().hasAll([
-          'id', 'studentId', 'regNo', 'studentName', 'studentClass',
-          'baseClass', 'subject', 'score', 'totalQuestions', 'percentage',
-          'grade', 'timeSpentSeconds', 'startedAt', 'submittedAt', 'timestamp'
-        ]) &&
-        data.id == submissionId &&
-        validStringLength('id', 3, 100) &&
-        validStringLength('studentId', 3, 100) &&
-        validStringLength('regNo', 3, 100) &&
-        validStringLength('studentName', 1, 120) &&
-        validStringLength('studentClass', 1, 60) &&
-        (data.baseClass in ['SSS 1', 'SSS 2', 'SSS 3']) &&
-        validStringLength('subject', 1, 60) &&
-        (data.totalQuestions is number && data.totalQuestions > 0 && data.totalQuestions <= 100) &&
-        (data.score is number && data.score >= 0 && data.score <= (('totalQuestions' in data) ? data.totalQuestions : 40)) &&
-        (data.percentage is number && data.percentage >= 0 && data.percentage <= 100) &&
-        validStringLength('grade', 1, 30) &&
-        (data.timeSpentSeconds is number && data.timeSpentSeconds >= 0) &&
-        validStringLength('startedAt', 8, 40) &&
-        validStringLength('submittedAt', 8, 40) &&
+      return data.keys().hasAll(['id', 'name', 'category', 'unit', 'sellingPrice', 'openingQty', 'session', 'recordedBy', 'timestamp']) &&
+        data.id == stockId &&
+        validStringLength('id', 3, 70) &&
+        validStringLength('name', 1, 200) &&
+        validStringLength('category', 1, 100) &&
+        validStringLength('unit', 1, 50) &&
+        (data.sellingPrice is number && data.sellingPrice >= 0) &&
+        validOptionalNumber('costPrice', 0, 100000000) &&
+        (data.openingQty is number && data.openingQty >= 0) &&
+        validOptionalNumber('quantityLeft', 0, 100000000) &&
+        validOptionalNumber('quantitySold', 0, 100000000) &&
+        validOptionalNumber('quantityRestocked', 0, 100000000) &&
+        validOptionalNumber('totalReceived', 0, 100000000) &&
+        validOptionalNumber('lowStockThreshold', 0, 100000000) &&
+        validStringLength('session', 1, 35) &&
+        validStringLength('recordedBy', 1, 100) &&
         (data.timestamp is number && data.timestamp > 0) &&
-        validOptionalString('session', 0, 30) &&
-        validOptionalString('term', 0, 30) &&
-        validOptionalString('status', 0, 30) &&
-        validOptionalString('gradeLabel', 0, 60) &&
-        validOptionalString('submissionReason', 0, 60) &&
-        validOptionalString('updatedAt', 0, 50) &&
-        // `details` is an array of per-question objects sent by cbt/index.html
-        (!('details' in data) || (data.details is list && data.details.size() <= 50));
+        (!('status' in data) || data.status in ['active', 'inactive']) &&
+        validOptionalString('stockStatus', 0, 30) &&
+        validOptionalString('description', 0, 500) &&
+        validOptionalString('term', 0, 35) &&
+        validOptionalString('updatedAt', 0, 50);
+    }
+
+    // 7. STOCK SALES
+    function isValidStockSale(saleId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'stockId', 'stockName', 'quantity', 'sellingPrice', 'totalRevenue', 'date', 'recordedBy', 'timestamp']) &&
+        data.id == saleId &&
+        validStringLength('id', 3, 70) &&
+        validStringLength('stockId', 3, 70) &&
+        validStringLength('stockName', 1, 200) &&
+        (data.quantity is number && data.quantity > 0) &&
+        (data.sellingPrice is number && data.sellingPrice >= 0) &&
+        (data.totalRevenue is number && data.totalRevenue >= 0) &&
+        validOptionalNumber('costPrice', 0, 100000000) &&
+        validOptionalNumber('totalCost', 0, 1000000000) &&
+        (!('profit' in data) || data.profit is number) &&
+        validStringLength('date', 8, 30) &&
+        validOptionalString('session', 0, 35) &&
+        validOptionalString('term', 0, 35) &&
+        validStringLength('recordedBy', 1, 100) &&
+        (data.timestamp is number && data.timestamp > 0) &&
+        validOptionalString('studentId', 0, 50) &&
+        validOptionalString('studentName', 0, 150) &&
+        validOptionalString('studentClass', 0, 50) &&
+        validOptionalString('paymentMethod', 0, 50) &&
+        validOptionalString('notes', 0, 500) &&
+        (!('isPaymentLinked' in request.resource.data) || request.resource.data.isPaymentLinked is bool) &&
+        validOptionalString('paymentId', 0, 70);
+    }
+
+    // 8. STOCK RESTOCKS
+    function isValidStockRestock(restockId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'stockId', 'stockName', 'quantity', 'date', 'recordedBy', 'timestamp']) &&
+        data.id == restockId &&
+        validStringLength('id', 3, 70) &&
+        validStringLength('stockId', 3, 70) &&
+        validStringLength('stockName', 1, 200) &&
+        (data.quantity is number && data.quantity > 0) &&
+        validOptionalNumber('costPrice', 0, 100000000) &&
+        validOptionalNumber('totalCost', 0, 1000000000) &&
+        validStringLength('date', 8, 30) &&
+        validOptionalString('session', 0, 35) &&
+        validOptionalString('term', 0, 35) &&
+        validStringLength('recordedBy', 1, 100) &&
+        (data.timestamp is number && data.timestamp > 0) &&
+        validOptionalString('supplier', 0, 200) &&
+        validOptionalString('invoiceNo', 0, 100) &&
+        validOptionalString('notes', 0, 500) &&
+        (!('isPaymentLinked' in request.resource.data) || request.resource.data.isPaymentLinked is bool) &&
+        validOptionalString('paymentId', 0, 70);
+    }
+
+    // 9. STAFF DIRECTORY
+    function isValidStaff(staffId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'name']) &&
+        data.id == staffId &&
+        validStringLength('id', 3, 70) &&
+        validStringLength('name', 1, 120) &&
+        (!('section' in data) || data.section == null || data.section in ['general', 'primary', 'junior', 'senior']) &&
+        validOptionalString('role', 0, 100) &&
+        validOptionalNumber('baseSalary', 0, 100000000) &&
+        validOptionalString('bank', 0, 100) &&
+        validOptionalString('accountNo', 0, 40) &&
+        validOptionalString('phone', 0, 30) &&
+        validOptionalNumber('loanBalance', 0, 100000000) &&
+        validOptionalNumber('totalLoanTaken', 0, 100000000) &&
+        validOptionalNumber('totalLoanRepaid', 0, 100000000) &&
+        validOptionalString('createdAt', 0, 50) &&
+        validOptionalString('updatedAt', 0, 50);
+    }
+
+    // 10. SALARY DISBURSEMENTS
+    function isValidSalary(salaryId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'staffName', 'amount', 'timestamp']) &&
+        data.id == salaryId &&
+        validStringLength('id', 3, 70) &&
+        validOptionalString('staffId', 0, 70) &&
+        validStringLength('staffName', 1, 120) &&
+        (!('section' in data) || data.section == null || data.section in ['general', 'primary', 'junior', 'senior']) &&
+        validOptionalString('role', 0, 100) &&
+        validOptionalNumber('month', 1, 12) &&
+        validOptionalString('monthName', 0, 30) &&
+        validOptionalNumber('year', 2000, 2100) &&
+        (data.amount is number && data.amount > 0 && data.amount <= 100000000) &&
+        validOptionalNumber('loanDeduction', 0, 100000000) &&
+        validOptionalNumber('netAmount', 0, 100000000) &&
+        validOptionalString('method', 0, 50) &&
+        validOptionalString('date', 0, 35) &&
+        validOptionalString('notes', 0, 1000) &&
+        validOptionalString('expenseId', 0, 70) &&
+        validOptionalString('session', 0, 35) &&
+        validOptionalString('term', 0, 35) &&
+        (data.timestamp is number && data.timestamp > 0) &&
+        validOptionalString('createdAt', 0, 50) &&
+        validOptionalString('updatedAt', 0, 50);
+    }
+
+    // 11. STAFF LOANS & REPAYMENTS
+    function isValidStaffLoan(loanId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'staffId', 'staffName', 'type', 'amount', 'timestamp']) &&
+        data.id == loanId &&
+        validStringLength('id', 3, 70) &&
+        validStringLength('staffId', 3, 70) &&
+        validStringLength('staffName', 1, 120) &&
+        (!('section' in data) || data.section == null || data.section in ['general', 'primary', 'junior', 'senior']) &&
+        validOptionalString('role', 0, 100) &&
+        data.type in ['disbursement', 'repayment'] &&
+        (data.amount is number && data.amount > 0 && data.amount <= 100000000) &&
+        validOptionalString('method', 0, 50) &&
+        validOptionalString('date', 0, 35) &&
+        validOptionalString('notes', 0, 1000) &&
+        validOptionalString('expenseId', 0, 70) &&
+        validOptionalString('salaryPaymentId', 0, 70) &&
+        validOptionalNumber('balanceAfter', 0, 100000000) &&
+        (data.timestamp is number && data.timestamp > 0) &&
+        validOptionalString('createdAt', 0, 50) &&
+        validOptionalString('recordedBy', 0, 100) &&
+        validOptionalString('session', 0, 35) &&
+        validOptionalString('term', 0, 35) &&
+        validOptionalString('updatedAt', 0, 50);
+    }
+
+    // 12. PERMANENT DELETED RECORDS (TOMBSTONES)
+    function isValidDeletedRecord(recordId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'col', 'targetId', 'deletedAt']) &&
+        data.id == recordId &&
+        validStringLength('id', 3, 150) &&
+        validStringLength('col', 1, 50) &&
+        validStringLength('targetId', 1, 100) &&
+        (data.deletedAt is number && data.deletedAt > 0);
+    }
+
+    // 13. TUTORIAL STUDENTS
+    function isValidTutorialStudent(studentId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'firstName', 'lastName', 'tutorialClass']) &&
+        data.id == studentId &&
+        validStringLength('id', 3, 70) &&
+        validOptionalString('regNo', 0, 50) &&
+        validStringLength('firstName', 1, 60) &&
+        validStringLength('lastName', 1, 60) &&
+        (!('gender' in data) || data.gender == null || data.gender in ['Male', 'Female', 'Other']) &&
+        validStringLength('tutorialClass', 1, 30) &&
+        validOptionalString('className', 0, 80) &&
+        validOptionalNumber('monthlyFee', 0, 100000000) &&
+        validOptionalString('startMonth', 0, 30) &&
+        validOptionalString('phone', 0, 30) &&
+        validOptionalString('parentName', 0, 100) &&
+        validOptionalString('parentPhone', 0, 30) &&
+        validOptionalString('parentEmail', 0, 100) &&
+        validOptionalString('schoolAttended', 0, 150) &&
+        (!('status' in data) || data.status == null || data.status in ['Active', 'Graduated', 'Withdrawn', 'Suspended', 'Inactive']) &&
+        validOptionalString('enrolledDate', 0, 30) &&
+        validOptionalString('notes', 0, 1000) &&
+        validOptionalNumber('createdAt', 0, 9999999999999) &&
+        validOptionalNumber('updatedAt', 0, 9999999999999);
+    }
+
+    // 14. TUTORIAL PAYMENTS
+    function isValidTutorialPayment(paymentId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'studentId', 'studentName', 'amount', 'date']) &&
+        data.id == paymentId &&
+        validStringLength('id', 3, 70) &&
+        validOptionalString('receiptNo', 0, 50) &&
+        validStringLength('studentId', 3, 70) &&
+        validStringLength('studentName', 1, 120) &&
+        validOptionalString('tutorialClass', 0, 30) &&
+        validOptionalString('className', 0, 80) &&
+        validOptionalString('category', 0, 60) &&
+        validOptionalString('categoryName', 0, 150) &&
+        validOptionalString('month', 0, 30) &&
+        validOptionalString('monthLabel', 0, 60) &&
+        validOptionalList('monthsCovered', 24) &&
+        (data.amount is number && data.amount > 0 && data.amount <= 100000000) &&
+        validOptionalString('paymentMethod', 0, 50) &&
+        validOptionalString('reference', 0, 100) &&
+        validOptionalString('session', 0, 35) &&
+        validOptionalString('term', 0, 35) &&
+        validStringLength('date', 8, 30) &&
+        validOptionalString('recordedBy', 0, 100) &&
+        validOptionalString('notes', 0, 1000) &&
+        validOptionalNumber('createdAt', 0, 9999999999999) &&
+        validOptionalString('updatedAt', 0, 50);
+    }
+
+    // 15. SESSION SNAPSHOTS (TERM / SESSION ROLLOVER LEDGER)
+    function isValidSessionSnapshot(snapId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'session', 'term', 'nextSession', 'nextTerm', 'timestamp']) &&
+        data.id == snapId &&
+        validStringLength('id', 3, 100) &&
+        validStringLength('session', 1, 35) &&
+        validStringLength('term', 1, 35) &&
+        validStringLength('nextSession', 1, 35) &&
+        validStringLength('nextTerm', 1, 35) &&
+        validOptionalNumber('totalRevenue', -1000000000, 10000000000) &&
+        validOptionalNumber('totalExpenses', 0, 10000000000) &&
+        validOptionalNumber('netProfit', -10000000000, 10000000000) &&
+        validOptionalNumber('totalArrearsCarried', 0, 10000000000) &&
+        validOptionalNumber('totalStudentsSnapshotted', 0, 100000) &&
+        validOptionalNumber('promotedCount', 0, 100000) &&
+        validOptionalNumber('graduatedCount', 0, 100000) &&
+        validOptionalNumber('withdrawnCount', 0, 100000) &&
+        (data.timestamp is number && data.timestamp > 0) &&
+        validOptionalString('performedBy', 0, 100) &&
+        validOptionalString('updatedAt', 0, 50);
+    }
+
+    // 16. SCHOOL CONFIG (e.g. schoolConfig/current)
+    function isValidSchoolConfig(docId) {
+      let data = request.resource.data;
+      return docId.size() >= 1 && docId.size() <= 50 &&
+        data.keys().hasAll(['currentSession', 'currentTerm']) &&
+        validStringLength('currentSession', 1, 35) &&
+        validStringLength('currentTerm', 1, 35) &&
+        validOptionalString('schoolName', 0, 150) &&
+        validOptionalString('motto', 0, 150) &&
+        validOptionalString('address', 0, 300) &&
+        validOptionalString('contactEmail', 0, 120) &&
+        validOptionalString('phone', 0, 40) &&
+        validOptionalString('adminContact', 0, 40) &&
+        validOptionalString('currency', 0, 10) &&
+        (!('bankDetails' in data) || data.bankDetails == null || (
+          data.bankDetails is map &&
+          data.bankDetails.keys().hasOnly(['name', 'accountName', 'accountNumber']) &&
+          (!('name' in data.bankDetails) || (data.bankDetails.name is string && data.bankDetails.name.size() <= 100)) &&
+          (!('accountName' in data.bankDetails) || (data.bankDetails.accountName is string && data.bankDetails.accountName.size() <= 150)) &&
+          (!('accountNumber' in data.bankDetails) || (data.bankDetails.accountNumber is string && data.bankDetails.accountNumber.size() <= 40))
+        )) &&
+        validOptionalString('updatedAt', 0, 50);
     }
 
     // ===============================================================
@@ -404,43 +604,68 @@ service cloud.firestore {
       allow delete: if canWriteData();
     }
 
-    // 9. CBT SUBMISSIONS
-    match /cbtSubmissions/{submissionId} {
-      allow read: if canReadData();
-      allow create: if canWriteData() && isValidCbtSubmission(submissionId);
-      allow update: if false; // Immutability of submitted exam scores
-      allow delete: if canWriteData(); // Admins can clear/reset an attempt if requested
-    }
-
-
-    // 10. STAFF DIRECTORY
+    // 9. STAFF DIRECTORY
     match /staff/{staffId} {
       allow read: if canReadData();
-      allow create, update: if canWriteData();
+      allow create: if canWriteData() && isValidStaff(staffId);
+      allow update: if canWriteData() && isValidStaff(staffId) && request.resource.data.id == resource.data.id;
       allow delete: if canWriteData();
     }
 
-    // 11. SALARY DISBURSEMENTS
+    // 10. SALARY DISBURSEMENTS
     match /salaries/{salaryId} {
       allow read: if canReadData();
-      allow create, update: if canWriteData();
+      allow create: if canWriteData() && isValidSalary(salaryId);
+      allow update: if canWriteData() && isValidSalary(salaryId) && request.resource.data.id == resource.data.id;
       allow delete: if canWriteData();
     }
 
-    // 13. STAFF LOANS & REPAYMENTS
+    // 11. STAFF LOANS & REPAYMENTS
     match /staffLoans/{loanId} {
       allow read: if canReadData();
-      allow create, update: if canWriteData();
+      allow create: if canWriteData() && isValidStaffLoan(loanId);
+      allow update: if canWriteData() && isValidStaffLoan(loanId) && request.resource.data.id == resource.data.id;
       allow delete: if canWriteData();
     }
-
 
     // 12. PERMANENT DELETED RECORDS (TOMBSTONES)
     // Ensures deletions on any device propagate everywhere and prevents ghost resurrections
     match /deletedRecords/{recordId} {
       allow read: if canReadData();
-      allow create, update: if canWriteData();
+      allow create: if canWriteData() && isValidDeletedRecord(recordId);
+      allow update: if canWriteData() && isValidDeletedRecord(recordId) && request.resource.data.id == resource.data.id;
       allow delete: if canWriteData();
+    }
+
+    // 13. TUTORIAL STUDENTS
+    match /tutorialStudents/{studentId} {
+      allow read: if canReadData();
+      allow create: if canWriteData() && isValidTutorialStudent(studentId);
+      allow update: if canWriteData() && isValidTutorialStudent(studentId) && request.resource.data.id == resource.data.id;
+      allow delete: if canWriteData();
+    }
+
+    // 14. TUTORIAL PAYMENTS
+    match /tutorialPayments/{paymentId} {
+      allow read: if canReadData();
+      allow create: if canWriteData() && isValidTutorialPayment(paymentId);
+      allow update: if canWriteData() && isValidTutorialPayment(paymentId) && request.resource.data.id == resource.data.id;
+      allow delete: if canWriteData();
+    }
+
+    // 15. SESSION SNAPSHOTS
+    match /sessionSnapshots/{snapId} {
+      allow read: if canReadData();
+      allow create: if canWriteData() && isValidSessionSnapshot(snapId);
+      allow update: if canWriteData() && isValidSessionSnapshot(snapId) && request.resource.data.id == resource.data.id;
+      allow delete: if canWriteData();
+    }
+
+    // 16. SCHOOL CONFIG
+    match /schoolConfig/{docId} {
+      allow read: if canReadData();
+      allow create, update: if canWriteData() && isValidSchoolConfig(docId);
+      allow delete: if false; // Protect active configuration from accidental deletion
     }
 
     // Default Deny

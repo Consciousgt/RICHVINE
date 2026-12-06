@@ -2,7 +2,7 @@
   "id": "./",
   "name": "RichVine College — BursarIQ School Portal",
   "short_name": "RichVine",
-  "description": "RichVine College Institutional Operating System — Integrated Bursary, Next Term Billing, Tutorial Division & CBT Platform powered by BursarIQ",
+  "description": "RichVine College Institutional Financial & Accounting System — Integrated Bursary, Next Term Billing, Stock Inventory, Payroll & Multi-Session Ledger powered by BursarIQ",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -32,15 +32,15 @@
   ],
   "shortcuts": [
     {
-      "name": "Admin Portal",
-      "short_name": "Admin",
+      "name": "Admin & Bursary Portal",
+      "short_name": "Admin Portal",
       "url": "./admin/index.html",
       "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Student CBT",
-      "short_name": "CBT Exam",
-      "url": "./cbt/index.html",
+      "name": "Financial Dashboard",
+      "short_name": "Dashboard",
+      "url": "./dashboard.html",
       "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
