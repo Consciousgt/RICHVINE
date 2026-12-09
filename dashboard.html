@@ -2590,6 +2590,9 @@
         <button class="btn-secondary" onclick="RichVineReports.printTutorialMonthlyNotice()">
           <i class="fas fa-print"></i> Print Monthly Notice
         </button>
+        <button type="button" class="btn-secondary" style="border-color:#bae6fd;color:#0369a1;background:#f0f9ff" onclick="RichVineApp.recoverTutorialRecords()" title="Sync cloud &amp; restore missing tutorial learners or payments">
+          <i class="fas fa-history"></i> Sync / Recover
+        </button>
       </div>
     </div>
 
@@ -4696,11 +4699,11 @@
 <div id="toast" class="toast"></div>
 
 <!-- ═══════════════ SCRIPTS ═══════════════ -->
-<script src="js/data.js?v=20261209_v30_pwa_unique_sync"></script>
-<script src="js/auth.js?v=20261209_v30_pwa_unique_sync"></script>
-<script src="js/reports.js?v=20261209_v30_pwa_unique_sync"></script>
-<script src="js/app.js?v=20261209_v30_pwa_unique_sync"></script>
-<script type="module" src="js/firebase-config.js?v=20261209_v30_pwa_unique_sync"></script>
+<script src="js/data.js?v=20261209_v31_tutorial_recovery"></script>
+<script src="js/auth.js?v=20261209_v31_tutorial_recovery"></script>
+<script src="js/reports.js?v=20261209_v31_tutorial_recovery"></script>
+<script src="js/app.js?v=20261209_v31_tutorial_recovery"></script>
+<script type="module" src="js/firebase-config.js?v=20261209_v31_tutorial_recovery"></script>
 <script type="module">
   window.addEventListener("DOMContentLoaded", () => {
     // ── Firebase init & Realtime Listeners ──────────────────────────────
@@ -4719,6 +4722,11 @@
           onStaffLoansChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); },
           onTutorialChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); }
         });
+        if (window.RichVineFirebase.syncTutorialRecordsNow) {
+          window.RichVineFirebase.syncTutorialRecordsNow().then(() => {
+            if (window.RichVineApp) window.RichVineApp.refreshCurrentTab();
+          }).catch(() => {});
+        }
       } else if (syncAttempts > 40) {
         clearInterval(waitForFirebase);
       }

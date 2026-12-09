@@ -5497,9 +5497,16 @@ const RichVineApp = (() => {
     if (!tbody) return;
 
     if (!students.length) {
+      const recPreview = RichVineDB.recoverTutorialFromAuditLogs ? RichVineDB.recoverTutorialFromAuditLogs({ dryRun: true }) : { studentsFound: 0, paymentsFound: 0 };
+      const hasRecoverable = recPreview.studentsFound > 0 || recPreview.paymentsFound > 0;
       tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:35px 20px;color:var(--gray-500)">
         <i class="fas fa-chalkboard-teacher" style="font-size:32px;color:var(--gray-300);margin-bottom:10px;display:block"></i>
         No tutorial learners registered yet in this category. Click <b>"Enrol Tutorial Student"</b> to add one.
+        <div style="margin-top:12px">
+          <button type="button" class="btn-sm" style="background:#0284c7;color:#fff;border:none;border-radius:8px;padding:7px 14px;font-weight:700;cursor:pointer" onclick="RichVineApp.recoverTutorialRecords()">
+            <i class="fas fa-history"></i> ${hasRecoverable ? `Recover ${recPreview.studentsFound} Learner(s) &amp; ${recPreview.paymentsFound} Payment(s)` : 'Sync Cloud &amp; Check Recovery'}
+          </button>
+        </div>
       </td></tr>`;
       return;
     }
@@ -5672,6 +5679,53 @@ const RichVineApp = (() => {
         </tr>
       `;
     }).join("");
+  }
+
+  async function recoverTutorialRecords() {
+    let cloudMsg = "";
+    try {
+      if (window.RichVineFirebase && window.RichVineFirebase.syncTutorialRecordsNow) {
+        const res = await window.RichVineFirebase.syncTutorialRecordsNow();
+        if (res.pulled > 0 || res.uploaded > 0) {
+          cloudMsg = `Synced with Cloud (${res.pulled} pulled, ${res.uploaded} uploaded). `;
+        }
+      }
+    } catch (e) {
+      console.warn("Tutorial cloud sync error:", e);
+    }
+
+    const preview = RichVineDB.recoverTutorialFromAuditLogs
+      ? RichVineDB.recoverTutorialFromAuditLogs({ dryRun: true })
+      : { studentsFound: 0, paymentsFound: 0 };
+
+    loadTutorialTab();
+    loadDashboard();
+
+    if (preview.studentsFound > 0 || preview.paymentsFound > 0) {
+      const namesList = preview.students.slice(0, 6).map(s => `${s.firstName} ${s.lastName}`).join(", ") +
+        (preview.students.length > 6 ? `, +${preview.students.length - 6} more` : "");
+      showConfirm(
+        `${cloudMsg}Found <b>${preview.studentsFound}</b> tutorial learner(s) and <b>${preview.paymentsFound}</b> tutorial payment(s) in this browser's audit history${namesList ? ` (${namesList})` : ""}.<br><br>Restore them now and upload to Cloud Firestore?`,
+        () => {
+          const applied = RichVineDB.recoverTutorialFromAuditLogs({ dryRun: false });
+          loadTutorialTab();
+          loadDashboard();
+          loadOverviewTab();
+          showToast(`Recovered ${applied.studentsFound} learner(s) & ${applied.paymentsFound} payment(s) and synced to Cloud.`, "success");
+        }
+      );
+      return;
+    }
+
+    const count = RichVineDB.getTutorialStudents().length;
+    const payCount = RichVineDB.getTutorialPayments().length;
+    if (cloudMsg) {
+      showToast(`${cloudMsg}Now showing ${count} learner(s) and ${payCount} payment(s).`, "success");
+    } else if (count > 0 || payCount > 0) {
+      showToast(`Tutorial ledger synced: ${count} learner(s), ${payCount} payment(s).`, "info");
+    } else {
+      showAlert("No tutorial records were found in Cloud Firestore, backup cache, or this browser's audit logs. If they were entered on another device/browser, open RichVine there once while online so it uploads them to Cloud Firestore automatically.", "info");
+    }
   }
 
   function resetTutorialFilters() {
@@ -6344,6 +6398,7 @@ const RichVineApp = (() => {
     renderTutorialMonthlyMatrix,
     renderTutorialPayments,
     resetTutorialFilters,
+    recoverTutorialRecords,
     resetTutorialPayFilters,
     openEnrollTutorialModal,
     onTutorialClassChange,

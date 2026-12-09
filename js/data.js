@@ -175,6 +175,7 @@ const DEFAULT_DATA = {
 // ─── LocalStorage + Firebase DB Manager (High-Performance In-Memory Caching) ──
 class RichVineDB {
   static KEY = "RICHVINE_COLLEGE_DB_V6_LIVE";
+  static TUTORIAL_BACKUP_KEY = "RICHVINE_TUTORIAL_BACKUP_V1";
   static _cache = null;
 
   static init() {
@@ -211,6 +212,28 @@ class RichVineDB {
       if (!data.staffLoans) data.staffLoans = [];
       if (!data.tutorialStudents) data.tutorialStudents = [];
       if (!data.tutorialPayments) data.tutorialPayments = [];
+
+      // Safety auto-restore if tutorial records were wiped while a non-deleted backup exists
+      if (data.tutorialStudents.length === 0 && data.tutorialPayments.length === 0 && !data._tutorialExplicitlyCleared) {
+        try {
+          const tutBakRaw = localStorage.getItem(this.TUTORIAL_BACKUP_KEY);
+          if (tutBakRaw) {
+            const tutBak = JSON.parse(tutBakRaw);
+            const tombs = data._tombstones || {};
+            const restStudents = Array.isArray(tutBak?.tutorialStudents)
+              ? tutBak.tutorialStudents.filter(s => s && s.id && !tombs[s.id] && !tombs[`tutorialStudents_${s.id}`]).map(s => ({ ...s, _pendingUpload: true }))
+              : [];
+            const restPayments = Array.isArray(tutBak?.tutorialPayments)
+              ? tutBak.tutorialPayments.filter(p => p && p.id && !tombs[p.id] && !tombs[`tutorialPayments_${p.id}`]).map(p => ({ ...p, _pendingUpload: true }))
+              : [];
+            if (restStudents.length > 0 || restPayments.length > 0) {
+              data.tutorialStudents = restStudents;
+              data.tutorialPayments = restPayments;
+              needsSave = true;
+            }
+          }
+        } catch (_) {}
+      }
 
       // Auto-purge any legacy test student profiles (RVC-2026-001 through 006)
       const testStudentIds = new Set(["RVC-2026-001", "RVC-2026-002", "RVC-2026-003", "RVC-2026-004", "RVC-2026-005", "RVC-2026-006"]);
@@ -280,6 +303,16 @@ class RichVineDB {
         data._pendingDeletes = data._pendingDeletes.slice(-200);
       }
       localStorage.setItem(this.KEY, JSON.stringify(data));
+      if ((data.tutorialStudents && data.tutorialStudents.length > 0) || (data.tutorialPayments && data.tutorialPayments.length > 0)) {
+        try {
+          if (data._tutorialExplicitlyCleared) delete data._tutorialExplicitlyCleared;
+          localStorage.setItem(this.TUTORIAL_BACKUP_KEY, JSON.stringify({
+            tutorialStudents: data.tutorialStudents,
+            tutorialPayments: data.tutorialPayments,
+            updatedAt: Date.now()
+          }));
+        } catch (_) {}
+      }
     } catch (e) {
       console.warn("Storage save error, attempting pruned retry:", e);
       try {
@@ -292,6 +325,7 @@ class RichVineDB {
   }
 
   static clearAllData() {
+    try { localStorage.removeItem(this.TUTORIAL_BACKUP_KEY); } catch (_) {}
     localStorage.setItem(this.KEY, JSON.stringify(DEFAULT_DATA));
     if (window.RichVineApp && window.RichVineApp.refreshCurrentTab) {
       window.RichVineApp.refreshCurrentTab();
@@ -2765,9 +2799,11 @@ class RichVineDB {
       status: data.status || "Active",
       enrolledDate: data.enrolledDate || new Date().toISOString().slice(0, 10),
       notes: String(data.notes || "").trim(),
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      _pendingUpload: true
     };
 
+    delete db._tutorialExplicitlyCleared;
     db.tutorialStudents.unshift(student);
 
     const log = this._buildLog("ENROL_TUTORIAL_STUDENT", `Enrolled tutorial learner ${student.firstName} ${student.lastName} (${student.className}) with monthly fee ${student.monthlyFee}`);
@@ -2796,7 +2832,8 @@ class RichVineDB {
       ...updates,
       id: current.id,
       monthlyFee: Number(updates.monthlyFee) > 0 ? Number(updates.monthlyFee) : current.monthlyFee,
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      _pendingUpload: true
     };
 
     if (updates.tutorialClass) {
@@ -2836,6 +2873,22 @@ class RichVineDB {
     const log = this._buildLog("DELETE_TUTORIAL_STUDENT", `Deleted tutorial learner ${student.firstName} ${student.lastName} (${student.regNo})`);
     if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
     db.auditLogs.unshift(log);
+    if (!db._tombstones) db._tombstones = {};
+    db._tombstones[id] = Date.now();
+    removedPayIds.forEach(pId => { db._tombstones[pId] = Date.now(); });
+
+    if (db.tutorialStudents.length === 0 && (!db.tutorialPayments || db.tutorialPayments.length === 0)) {
+      db._tutorialExplicitlyCleared = true;
+      try { localStorage.removeItem(this.TUTORIAL_BACKUP_KEY); } catch (_) {}
+    } else {
+      try {
+        localStorage.setItem(this.TUTORIAL_BACKUP_KEY, JSON.stringify({
+          tutorialStudents: db.tutorialStudents,
+          tutorialPayments: db.tutorialPayments || [],
+          updatedAt: Date.now()
+        }));
+      } catch (_) {}
+    }
 
     this.save(db);
 
@@ -2925,9 +2978,11 @@ class RichVineDB {
       date: data.date || new Date().toISOString().slice(0, 10),
       recordedBy: data.recordedBy || sessionStorage.getItem("richvine_admin_username") || "Super Admin",
       notes: String(data.notes || "").trim(),
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      _pendingUpload: true
     };
 
+    delete db._tutorialExplicitlyCleared;
     db.tutorialPayments.unshift(payment);
 
     const log = this._buildLog("RECORD_TUTORIAL_PAYMENT", `Recorded tutorial payment of ₦${payment.amount.toLocaleString()} for ${payment.studentName} (${payment.categoryName})`);
@@ -2955,6 +3010,21 @@ class RichVineDB {
     const log = this._buildLog("DELETE_TUTORIAL_PAYMENT", `Deleted tutorial payment ${payment.receiptNo} of ₦${payment.amount} for ${payment.studentName}`);
     if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
     db.auditLogs.unshift(log);
+    if (!db._tombstones) db._tombstones = {};
+    db._tombstones[id] = Date.now();
+
+    if ((!db.tutorialStudents || db.tutorialStudents.length === 0) && db.tutorialPayments.length === 0) {
+      db._tutorialExplicitlyCleared = true;
+      try { localStorage.removeItem(this.TUTORIAL_BACKUP_KEY); } catch (_) {}
+    } else {
+      try {
+        localStorage.setItem(this.TUTORIAL_BACKUP_KEY, JSON.stringify({
+          tutorialStudents: db.tutorialStudents || [],
+          tutorialPayments: db.tutorialPayments,
+          updatedAt: Date.now()
+        }));
+      } catch (_) {}
+    }
 
     this.save(db);
 
@@ -3108,6 +3178,162 @@ class RichVineDB {
       owingStudentsCount,
       paymentsCount: payments.length
     };
+  }
+
+  // ── Tutorial Audit-Log Recovery Helper ───────────────────────────────────
+  static recoverTutorialFromAuditLogs(options = {}) {
+    const db = this.get();
+    const logs = Array.isArray(db.auditLogs) ? [...db.auditLogs].reverse() : [];
+    const existingStudents = Array.isArray(db.tutorialStudents) ? db.tutorialStudents : [];
+    const existingPayments = Array.isArray(db.tutorialPayments) ? db.tutorialPayments : [];
+
+    const existingNames = new Set(
+      existingStudents.map(s => `${(s.firstName || "").trim()} ${(s.lastName || "").trim()}`.toLowerCase())
+    );
+    const recoveredStudentsMap = new Map();
+    const recoveredPaymentsList = [];
+
+    for (const entry of logs) {
+      if (!entry || !entry.action || !entry.details) continue;
+      if (entry.action === "ENROL_TUTORIAL_STUDENT") {
+        const m = entry.details.match(/^Enrolled tutorial learner (.+?) \((SS 3|JSS 3).*?\) with monthly fee (\d+(?:\.\d+)?)/i);
+        if (m) {
+          const fullName = m[1].trim();
+          const key = fullName.toLowerCase();
+          if (!existingNames.has(key) && !recoveredStudentsMap.has(key)) {
+            const parts = fullName.split(/\s+/);
+            const firstName = parts[0] || fullName;
+            const lastName = parts.slice(1).join(" ") || "-";
+            const tutClass = m[2].toUpperCase().startsWith("SS") ? "SS 3" : "JSS 3";
+            const fee = Number(m[3]) || (tutClass === "SS 3" ? 15000 : 10000);
+            const ts = Number(entry.timestamp) || Date.now();
+            const isoDate = new Date(ts).toISOString().slice(0, 10);
+            const num = existingStudents.length + recoveredStudentsMap.size + 1;
+            const pad = String(num).padStart(3, "0");
+            recoveredStudentsMap.set(key, {
+              id: `RVC-TUT-REC-${ts.toString().slice(-6)}-${pad}`,
+              regNo: `TUT/2026/${pad}`,
+              firstName,
+              lastName,
+              gender: "Male",
+              tutorialClass: tutClass,
+              className: tutClass === "SS 3" ? "SS 3 (WAEC Exam)" : "JSS 3 (BECE Exam)",
+              monthlyFee: fee,
+              startMonth: "october",
+              phone: "",
+              parentName: "",
+              parentPhone: "",
+              parentEmail: "",
+              schoolAttended: "",
+              status: "Active",
+              enrolledDate: isoDate,
+              notes: "Recovered from system audit log",
+              createdAt: ts,
+              _pendingUpload: true
+            });
+          }
+        }
+      } else if (entry.action === "DELETE_TUTORIAL_STUDENT") {
+        const dm = entry.details.match(/^Deleted tutorial learner (.+?) \(/i);
+        if (dm) {
+          recoveredStudentsMap.delete(dm[1].trim().toLowerCase());
+        }
+      } else if (entry.action === "RECORD_TUTORIAL_PAYMENT") {
+        const pm = entry.details.match(/^Recorded tutorial payment of ₦([\d,]+(?:\.\d+)?) for (.+?) \((.+)\)$/i);
+        if (pm) {
+          const amt = Number(pm[1].replace(/,/g, "")) || 0;
+          const fullName = pm[2].trim();
+          const catName = pm[3].trim();
+          const ts = Number(entry.timestamp) || Date.now();
+          const isoDate = new Date(ts).toISOString().slice(0, 10);
+          const alreadyExists = existingPayments.some(p =>
+            p.studentName?.trim().toLowerCase() === fullName.toLowerCase() &&
+            Number(p.amount) === amt &&
+            (p.date === isoDate || Math.abs((p.createdAt || 0) - ts) < 60000)
+          );
+          if (amt > 0 && !alreadyExists) {
+            recoveredPaymentsList.push({
+              ts,
+              isoDate,
+              amt,
+              fullName,
+              catName
+            });
+          }
+        }
+      } else if (entry.action === "DELETE_TUTORIAL_PAYMENT") {
+        const dpm = entry.details.match(/^Deleted tutorial payment \S+ of ₦([\d,]+(?:\.\d+)?) for (.+)$/i);
+        if (dpm) {
+          const amt = Number(dpm[1].replace(/,/g, "")) || 0;
+          const nameKey = dpm[2].trim().toLowerCase();
+          for (let i = recoveredPaymentsList.length - 1; i >= 0; i--) {
+            if (recoveredPaymentsList[i].amt === amt && recoveredPaymentsList[i].fullName.toLowerCase() === nameKey) {
+              recoveredPaymentsList.splice(i, 1);
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    const students = Array.from(recoveredStudentsMap.values());
+    const allStudentsByName = new Map();
+    [...existingStudents, ...students].forEach(s => {
+      allStudentsByName.set(`${(s.firstName || "").trim()} ${(s.lastName || "").trim()}`.toLowerCase(), s);
+    });
+
+    const payments = recoveredPaymentsList.map((rp, i) => {
+      const matchedStudent = allStudentsByName.get(rp.fullName.toLowerCase());
+      const tutClass = matchedStudent?.tutorialClass || "SS 3";
+      const pad = String(existingPayments.length + i + 1).padStart(4, "0");
+      const isMonthly = /monthly/i.test(rp.catName);
+      return {
+        id: `PAY-TUT-REC-${rp.ts.toString().slice(-6)}-${pad}`,
+        receiptNo: `TUT-2026-${pad}`,
+        studentId: matchedStudent?.id || `RVC-TUT-UNLINKED-${pad}`,
+        studentName: rp.fullName,
+        tutorialClass: tutClass,
+        className: tutClass === "SS 3" ? "SS 3 (WAEC Exam)" : "JSS 3 (BECE Exam)",
+        category: isMonthly ? "monthly_tuition" : (/exam/i.test(rp.catName) ? "exam_fee" : "optional_special"),
+        categoryName: rp.catName,
+        month: isMonthly ? "october" : null,
+        monthLabel: null,
+        monthsCovered: isMonthly ? ["october"] : [],
+        amount: rp.amt,
+        paymentMethod: "Bank Transfer",
+        reference: "",
+        session: db.config?.currentSession || "2026/2027",
+        term: db.config?.currentTerm || "1st Term",
+        date: rp.isoDate,
+        recordedBy: "Audit Recovery",
+        notes: "Recovered from system audit log",
+        createdAt: rp.ts,
+        _pendingUpload: true
+      };
+    });
+
+    if (options.dryRun) {
+      return { studentsFound: students.length, paymentsFound: payments.length, students, payments };
+    }
+
+    if (students.length === 0 && payments.length === 0) {
+      return { studentsFound: 0, paymentsFound: 0, students: [], payments: [] };
+    }
+
+    if (!Array.isArray(db.tutorialStudents)) db.tutorialStudents = [];
+    if (!Array.isArray(db.tutorialPayments)) db.tutorialPayments = [];
+    students.forEach(s => db.tutorialStudents.unshift(s));
+    payments.forEach(p => db.tutorialPayments.unshift(p));
+    delete db._tutorialExplicitlyCleared;
+
+    this.save(db);
+
+    if (typeof window !== "undefined" && window.RichVineFirebase) {
+      students.forEach(s => window.RichVineFirebase.saveTutorialStudent && window.RichVineFirebase.saveTutorialStudent(s));
+      payments.forEach(p => window.RichVineFirebase.saveTutorialPayment && window.RichVineFirebase.saveTutorialPayment(p));
+    }
+
+    return { studentsFound: students.length, paymentsFound: payments.length, students, payments };
   }
 
   // ── Internal Helper ──────────────────────────────────────────────────────

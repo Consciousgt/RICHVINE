@@ -159,16 +159,23 @@ window.RichVineFirebase = {
     }
 
     // 2. Process pending offline uploads across all collections
+    // Also auto-migrate legacy local-only tutorial/loan records that lack _cloudSynced
+    const tombstones = localDb._tombstones || {};
     const collections = ["students", "payments", "expenses", "stocks", "stockSales", "stockRestocks", "sessionSnapshots", "staff", "salaries", "staffLoans", "tutorialStudents", "tutorialPayments"];
     for (const colName of collections) {
       const list = Array.isArray(localDb[colName]) ? localDb[colName] : [];
+      const isLegacyLocalCol = colName === "tutorialStudents" || colName === "tutorialPayments" || colName === "staffLoans";
       for (const item of list) {
-        if (item && item._pendingUpload === true) {
+        if (!item || !item.id) continue;
+        const needsUpload = item._pendingUpload === true || (isLegacyLocalCol && !item._cloudSynced && !tombstones[item.id] && !tombstones[`${colName}_${item.id}`]);
+        if (needsUpload) {
           try {
             const clean = this._sanitize(item);
             delete clean._pendingUpload;
+            delete clean._cloudSynced;
             await setDoc(doc(db, colName, item.id), clean, { merge: true });
             delete item._pendingUpload;
+            item._cloudSynced = true;
             changed = true;
             console.log(`[RichVine Firebase] Flushed offline item to Cloud: ${colName}/${item.id}`);
           } catch (err) {
@@ -231,23 +238,38 @@ window.RichVineFirebase = {
       await this._flushPendingOfflineChanges();
 
       // 2. Fetch all Tombstones from Cloud (ensures deletions on other devices are respected)
-      const tombstoneSet = new Set(Object.keys(localDb._tombstones || {}));
+      const cloudTombstoneSet = new Set();
       try {
         const delSnap = await getDocs(collection(db, "deletedRecords"));
         if (!delSnap.empty) {
           for (const docSnap of delSnap.docs) {
             const d = docSnap.data();
             if (d && d.targetId) {
-              tombstoneSet.add(d.targetId);
-              tombstoneSet.add(`${d.col || ''}_${d.targetId}`);
+              cloudTombstoneSet.add(d.targetId);
+              cloudTombstoneSet.add(`${d.col || ''}_${d.targetId}`);
               localDb._tombstones[d.targetId] = d.deletedAt || Date.now();
             }
-            tombstoneSet.add(docSnap.id);
+            cloudTombstoneSet.add(docSnap.id);
           }
         }
       } catch (delErr) {
         console.warn("[RichVine Firebase] Notice reading deletedRecords:", delErr.message);
       }
+
+      // Heal any false local-only tombstones created when tutorialStudents/tutorialPayments/staffLoans
+      // had not yet been uploaded to Firestore (only keep tombstones verified in Cloud deletedRecords)
+      for (const tKey of Object.keys(localDb._tombstones)) {
+        const isTutorialOrLoan = /^(RVC-TUT-|PAY-TUT-|TUT-|LOAN-|tutorialStudents_|tutorialPayments_|staffLoans_)/.test(tKey);
+        if (isTutorialOrLoan && !cloudTombstoneSet.has(tKey) && !cloudTombstoneSet.has(`tutorialStudents_${tKey}`) && !cloudTombstoneSet.has(`tutorialPayments_${tKey}`) && !cloudTombstoneSet.has(`staffLoans_${tKey}`)) {
+          delete localDb._tombstones[tKey];
+          changed = true;
+        }
+      }
+
+      const tombstoneSet = new Set([
+        ...Object.keys(localDb._tombstones || {}),
+        ...cloudTombstoneSet
+      ]);
 
       // 3. Two-Way Collection Reconciliation (Only on forced full scan)
       for (const colName of collections) {
@@ -290,25 +312,24 @@ window.RichVineFirebase = {
                 cloudData.arrearsDeducted = b.arrearsRecovered;
                 cloudData.otherFeesPaid = b.otherFeesPaid;
               }
-              reconciledLocal.push({ ...item, ...cloudData });
+              reconciledLocal.push({ ...item, ...cloudData, _cloudSynced: true });
               cloudDocsMap.delete(item.id);
             } else {
-              if (item._pendingUpload === true) {
-                reconciledLocal.push(item);
-                try {
-                  const clean = this._sanitize(item);
-                  delete clean._pendingUpload;
-                  await setDoc(doc(db, colName, item.id), clean, { merge: true });
-                  delete item._pendingUpload;
-                  console.log(`[RichVine Firebase] Pushed offline record to Cloud: ${colName}/${item.id}`);
-                  changed = true;
-                } catch (upErr) {
-                  console.warn(`[RichVine Firebase] Failed to push ${colName}/${item.id}:`, upErr.message);
-                }
-              } else {
-                console.log(`[RichVine Firebase] Purged remotely deleted record from local: ${colName}/${item.id}`);
-                localDb._tombstones[item.id] = Date.now();
+              // Non-tombstoned local record not yet in Firestore: keep it intact and upload to Cloud
+              // (never destructively wipe un-deleted local records when a Firestore collection is empty or stale)
+              reconciledLocal.push(item);
+              try {
+                const clean = this._sanitize(item);
+                delete clean._pendingUpload;
+                delete clean._cloudSynced;
+                await setDoc(doc(db, colName, item.id), clean, { merge: true });
+                delete item._pendingUpload;
+                item._cloudSynced = true;
+                console.log(`[RichVine Firebase] Uploaded local record to Cloud: ${colName}/${item.id}`);
                 changed = true;
+              } catch (upErr) {
+                item._pendingUpload = true;
+                console.warn(`[RichVine Firebase] Queued local record for Cloud retry (${colName}/${item.id}):`, upErr.message);
               }
             }
           }
@@ -558,10 +579,18 @@ window.RichVineFirebase = {
       if (!student || !student.id) return;
       const clean = this._sanitize(student);
       delete clean._pendingUpload;
+      delete clean._cloudSynced;
       if (clean.updatedAt !== undefined && typeof clean.updatedAt !== "number") {
         clean.updatedAt = Number(clean.updatedAt) || Date.now();
       }
       await setDoc(doc(db, "tutorialStudents", student.id), clean, { merge: true });
+      const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
+      const target = localDb?.tutorialStudents?.find(s => s.id === student.id);
+      if (target) {
+        delete target._pendingUpload;
+        target._cloudSynced = true;
+        window.RichVineDB.save(localDb);
+      }
       this._setSyncStatus("synced", "Cloud Synced");
     } catch (e) {
       console.warn("[Firebase] saveTutorialStudent failed/offline:", e.message);
@@ -592,7 +621,15 @@ window.RichVineFirebase = {
       if (!payment || !payment.id) return;
       const clean = this._sanitize(payment);
       delete clean._pendingUpload;
+      delete clean._cloudSynced;
       await setDoc(doc(db, "tutorialPayments", payment.id), clean, { merge: true });
+      const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
+      const target = localDb?.tutorialPayments?.find(p => p.id === payment.id);
+      if (target) {
+        delete target._pendingUpload;
+        target._cloudSynced = true;
+        window.RichVineDB.save(localDb);
+      }
       this._setSyncStatus("synced", "Cloud Synced");
     } catch (e) {
       console.warn("[Firebase] saveTutorialPayment failed/offline:", e.message);
@@ -603,6 +640,100 @@ window.RichVineFirebase = {
         window.RichVineDB.save(localDb);
       }
     }
+  },
+
+  async syncTutorialRecordsNow() {
+    if (!db || !window.RichVineDB) return { students: 0, payments: 0, uploaded: 0, pulled: 0 };
+    const localDb = window.RichVineDB.get();
+    if (!localDb._tombstones) localDb._tombstones = {};
+    if (!Array.isArray(localDb.tutorialStudents)) localDb.tutorialStudents = [];
+    if (!Array.isArray(localDb.tutorialPayments)) localDb.tutorialPayments = [];
+
+    // Flush any pending tutorial deletes first
+    if (Array.isArray(localDb._pendingDeletes) && localDb._pendingDeletes.length > 0) {
+      const remaining = [];
+      for (const item of localDb._pendingDeletes) {
+        if (item && (item.col === "tutorialStudents" || item.col === "tutorialPayments") && item.id) {
+          try {
+            await deleteDoc(doc(db, item.col, item.id));
+            await this.recordCloudDeletion(item.col, item.id);
+          } catch (_) {
+            remaining.push(item);
+          }
+        } else {
+          remaining.push(item);
+        }
+      }
+      localDb._pendingDeletes = remaining;
+    }
+
+    // Load authoritative cloud tombstones
+    const cloudTombstones = new Set();
+    try {
+      const delSnap = await getDocs(collection(db, "deletedRecords"));
+      delSnap.forEach(dSnap => {
+        const d = dSnap.data();
+        if (d && d.targetId) {
+          cloudTombstones.add(d.targetId);
+          cloudTombstones.add(`${d.col || ''}_${d.targetId}`);
+        }
+        cloudTombstones.add(dSnap.id);
+      });
+    } catch (_) {}
+
+    // Clear any false local-only tutorial tombstones
+    for (const k of Object.keys(localDb._tombstones)) {
+      if (/^(RVC-TUT-|PAY-TUT-|TUT-|tutorialStudents_|tutorialPayments_)/.test(k) &&
+          !cloudTombstones.has(k) && !cloudTombstones.has(`tutorialStudents_${k}`) && !cloudTombstones.has(`tutorialPayments_${k}`)) {
+        delete localDb._tombstones[k];
+      }
+    }
+
+    let uploaded = 0, pulled = 0;
+    for (const colName of ["tutorialStudents", "tutorialPayments"]) {
+      const snap = await getDocs(collection(db, colName));
+      const cloudMap = new Map();
+      snap.forEach(docSnap => {
+        if (!cloudTombstones.has(docSnap.id) && !cloudTombstones.has(`${colName}_${docSnap.id}`)) {
+          cloudMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data(), _cloudSynced: true });
+        }
+      });
+
+      const localMap = new Map();
+      for (const item of localDb[colName]) {
+        if (!item || !item.id) continue;
+        if (cloudTombstones.has(item.id) || cloudTombstones.has(`${colName}_${item.id}`)) continue;
+        if (!cloudMap.has(item.id)) {
+          try {
+            const clean = this._sanitize(item);
+            delete clean._pendingUpload;
+            delete clean._cloudSynced;
+            await setDoc(doc(db, colName, item.id), clean, { merge: true });
+            item._cloudSynced = true;
+            delete item._pendingUpload;
+            uploaded++;
+          } catch (_) {}
+          localMap.set(item.id, item);
+        } else {
+          localMap.set(item.id, { ...item, ...cloudMap.get(item.id), _cloudSynced: true });
+          cloudMap.delete(item.id);
+        }
+      }
+
+      for (const [id, cItem] of cloudMap.entries()) {
+        localMap.set(id, cItem);
+        pulled++;
+      }
+      localDb[colName] = Array.from(localMap.values());
+    }
+
+    window.RichVineDB.save(localDb);
+    return {
+      students: localDb.tutorialStudents.length,
+      payments: localDb.tutorialPayments.length,
+      uploaded,
+      pulled
+    };
   },
 
   async deleteTutorialPayment(id) {
