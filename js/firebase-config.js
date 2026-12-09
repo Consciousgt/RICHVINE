@@ -159,7 +159,7 @@ window.RichVineFirebase = {
     }
 
     // 2. Process pending offline uploads across all collections
-    const collections = ["students", "payments", "expenses", "stocks", "stockSales", "stockRestocks", "sessionSnapshots", "staff", "salaries"];
+    const collections = ["students", "payments", "expenses", "stocks", "stockSales", "stockRestocks", "sessionSnapshots", "staff", "salaries", "staffLoans", "tutorialStudents", "tutorialPayments"];
     for (const colName of collections) {
       const list = Array.isArray(localDb[colName]) ? localDb[colName] : [];
       for (const item of list) {
@@ -221,7 +221,7 @@ window.RichVineFirebase = {
     this._setSyncStatus("syncing", "Syncing Cloud...");
 
     try {
-      const collections = ["students", "payments", "expenses", "stocks", "stockSales", "stockRestocks", "sessionSnapshots", "staff", "salaries"];
+      const collections = ["students", "payments", "expenses", "stocks", "stockSales", "stockRestocks", "sessionSnapshots", "staff", "salaries", "staffLoans", "tutorialStudents", "tutorialPayments"];
       const localDb = window.RichVineDB ? window.RichVineDB.get() : {};
       let changed = false;
 
@@ -548,6 +548,72 @@ window.RichVineFirebase = {
       const localDb = window.RichVineDB ? window.RichVineDB.get() : {};
       if (!localDb._pendingDeletes) localDb._pendingDeletes = [];
       localDb._pendingDeletes.push({ col: "staffLoans", id });
+      if (window.RichVineDB) window.RichVineDB.save(localDb);
+    }
+  },
+
+  // ── Tutorial Learners & Payments (Stakeholders Revenue) ─────────────────
+  async saveTutorialStudent(student) {
+    try {
+      if (!student || !student.id) return;
+      const clean = this._sanitize(student);
+      delete clean._pendingUpload;
+      if (clean.updatedAt !== undefined && typeof clean.updatedAt !== "number") {
+        clean.updatedAt = Number(clean.updatedAt) || Date.now();
+      }
+      await setDoc(doc(db, "tutorialStudents", student.id), clean, { merge: true });
+      this._setSyncStatus("synced", "Cloud Synced");
+    } catch (e) {
+      console.warn("[Firebase] saveTutorialStudent failed/offline:", e.message);
+      const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
+      const target = localDb?.tutorialStudents?.find(s => s.id === student?.id);
+      if (target) {
+        target._pendingUpload = true;
+        window.RichVineDB.save(localDb);
+      }
+    }
+  },
+
+  async deleteTutorialStudent(id) {
+    try {
+      await deleteDoc(doc(db, "tutorialStudents", id));
+      await this.recordCloudDeletion("tutorialStudents", id);
+    } catch (e) {
+      console.warn("[Firebase] deleteTutorialStudent failed/offline:", e.message);
+      const localDb = window.RichVineDB ? window.RichVineDB.get() : {};
+      if (!localDb._pendingDeletes) localDb._pendingDeletes = [];
+      localDb._pendingDeletes.push({ col: "tutorialStudents", id });
+      if (window.RichVineDB) window.RichVineDB.save(localDb);
+    }
+  },
+
+  async saveTutorialPayment(payment) {
+    try {
+      if (!payment || !payment.id) return;
+      const clean = this._sanitize(payment);
+      delete clean._pendingUpload;
+      await setDoc(doc(db, "tutorialPayments", payment.id), clean, { merge: true });
+      this._setSyncStatus("synced", "Cloud Synced");
+    } catch (e) {
+      console.warn("[Firebase] saveTutorialPayment failed/offline:", e.message);
+      const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
+      const target = localDb?.tutorialPayments?.find(p => p.id === payment?.id);
+      if (target) {
+        target._pendingUpload = true;
+        window.RichVineDB.save(localDb);
+      }
+    }
+  },
+
+  async deleteTutorialPayment(id) {
+    try {
+      await deleteDoc(doc(db, "tutorialPayments", id));
+      await this.recordCloudDeletion("tutorialPayments", id);
+    } catch (e) {
+      console.warn("[Firebase] deleteTutorialPayment failed/offline:", e.message);
+      const localDb = window.RichVineDB ? window.RichVineDB.get() : {};
+      if (!localDb._pendingDeletes) localDb._pendingDeletes = [];
+      localDb._pendingDeletes.push({ col: "tutorialPayments", id });
       if (window.RichVineDB) window.RichVineDB.save(localDb);
     }
   },
@@ -1066,6 +1132,78 @@ window.RichVineFirebase = {
       }
       this._setSyncStatus("synced", "Cloud Synced");
     }, e => console.warn("[Realtime] staffLoans sync warning:", e.message));
+
+    // 11. Listen for Tutorial Learners
+    onSnapshot(collection(db, "tutorialStudents"), snap => {
+      const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
+      if (!localDb) return;
+      if (!localDb.tutorialStudents) localDb.tutorialStudents = [];
+      let changed = false;
+      const tombstones = localDb._tombstones || {};
+
+      snap.docChanges().forEach(change => {
+        const data = { id: change.doc.id, ...change.doc.data() };
+        if (tombstones[data.id]) return;
+
+        if (change.type === "added" || change.type === "modified") {
+          const idx = localDb.tutorialStudents.findIndex(s => s.id === data.id);
+          if (idx === -1) {
+            localDb.tutorialStudents.unshift(data);
+            changed = true;
+          } else {
+            localDb.tutorialStudents[idx] = { ...localDb.tutorialStudents[idx], ...data };
+            changed = true;
+          }
+        } else if (change.type === "removed") {
+          localDb.tutorialStudents = localDb.tutorialStudents.filter(s => s.id !== data.id);
+          changed = true;
+        }
+      });
+
+      if (changed && window.RichVineDB) {
+        window.RichVineDB.save(localDb);
+        this._scheduleRefresh(() => {
+          if (callbacks.onTutorialChange) callbacks.onTutorialChange(localDb.tutorialStudents);
+        });
+      }
+      this._setSyncStatus("synced", "Cloud Synced");
+    }, e => console.warn("[Realtime] tutorialStudents sync warning:", e.message));
+
+    // 12. Listen for Tutorial Payments
+    onSnapshot(collection(db, "tutorialPayments"), snap => {
+      const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
+      if (!localDb) return;
+      if (!localDb.tutorialPayments) localDb.tutorialPayments = [];
+      let changed = false;
+      const tombstones = localDb._tombstones || {};
+
+      snap.docChanges().forEach(change => {
+        const data = { id: change.doc.id, ...change.doc.data() };
+        if (tombstones[data.id]) return;
+
+        if (change.type === "added" || change.type === "modified") {
+          const idx = localDb.tutorialPayments.findIndex(p => p.id === data.id);
+          if (idx === -1) {
+            localDb.tutorialPayments.unshift(data);
+            changed = true;
+          } else {
+            localDb.tutorialPayments[idx] = { ...localDb.tutorialPayments[idx], ...data };
+            changed = true;
+          }
+        } else if (change.type === "removed") {
+          localDb.tutorialPayments = localDb.tutorialPayments.filter(p => p.id !== data.id);
+          changed = true;
+        }
+      });
+
+      if (changed && window.RichVineDB) {
+        window.RichVineDB.save(localDb);
+        this._scheduleRefresh(() => {
+          if (callbacks.onTutorialChange) callbacks.onTutorialChange(localDb.tutorialPayments);
+        });
+      }
+      this._setSyncStatus("synced", "Cloud Synced");
+    }, e => console.warn("[Realtime] tutorialPayments sync warning:", e.message));
   }
 };
 

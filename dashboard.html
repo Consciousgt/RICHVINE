@@ -795,7 +795,7 @@
         -webkit-backdrop-filter: blur(20px);
         border-top: 1px solid rgba(255, 255, 255, 0.1);
         z-index: 200;
-        padding: 6px 4px max(8px, env(safe-area-inset-bottom, 8px)) 4px;
+        padding: 6px max(4px, env(safe-area-inset-left, 0px)) max(8px, env(safe-area-inset-bottom, 8px)) max(4px, env(safe-area-inset-right, 0px));
         justify-content: space-around;
         align-items: center;
         box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.35);
@@ -895,13 +895,13 @@
     }
 
     /* ── Seamless Mobile & Tablet Scrolling & Cross-Platform Responsive Engine ── */
-    html {
-      overflow-x: hidden;
+    html, body {
       -webkit-overflow-scrolling: touch;
+      max-width: 100%;
     }
-    body {
-      overflow-x: hidden;
-      -webkit-overflow-scrolling: touch;
+    #main, .panel, .stat-grid, #global-period-bar {
+      min-width: 0;
+      max-width: 100%;
     }
     body.modal-open {
       overflow: hidden !important;
@@ -1038,12 +1038,10 @@
       }
     }
     html {
-      overflow-x: clip !important;
       scroll-padding-top: calc(var(--header-h, 60px) + env(safe-area-inset-top, 0px) + 12px);
       scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
     }
     body {
-      overflow-x: clip !important;
       overflow-wrap: break-word;
       min-height: 100dvh;
     }
@@ -1095,7 +1093,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="RichVine">
   <meta name="theme-color" content="#0f172a">
-  <script defer src="js/pwa.js"></script>
+  <script defer src="js/pwa.js?v=20261209_v30_pwa_unique_sync"></script>
 </head>
 <body>
 
@@ -1215,6 +1213,10 @@
         <span style="color:#38bdf8">BursarIQ</span>
       </span>
     </div>
+  <button type="button" data-pwa-install hidden class="pwa-install-btn" title="Install RichVine Web App on Desktop, Tablet, iOS or Android">
+    <i class="fas fa-download" aria-hidden="true"></i>
+    <span class="hide-mobile">Install App</span>
+  </button>
   <!-- Live Cloud Sync Badge (Multi-device live sync) -->
   <div id="cloud-sync-badge" onclick="RichVineApp.manualCloudSync()" style="cursor:pointer;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;padding:4px 10px;border-radius:20px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:6px;box-shadow:0 1px 3px rgba(0,0,0,.04);white-space:nowrap" title="Live multi-device cloud synchronization. Click to sync now.">
     <i class="fas fa-cloud text-emerald-500"></i>
@@ -2211,11 +2213,16 @@
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-top:1px solid #e2e8f0;padding-top:14px">
             <div style="font-size:12px;color:#475569;display:flex;align-items:center;gap:6px">
               <i class="fas fa-check-double" style="color:#2dd4bf;font-size:14px"></i>
-              <span>All adjusted next term fees will be automatically saved to learner records upon generation.</span>
+              <span>Save customized learner fees &amp; unique items anytime, or auto-save when generating PDF bills.</span>
             </div>
-            <button class="btn-primary" style="background:linear-gradient(135deg,#0b2b48 0%,#1e4976 100%);border:none;font-weight:900;padding:12px 28px;font-size:14.5px;letter-spacing:0.3px;box-shadow:0 4px 15px rgba(11,43,72,0.25);border-radius:8px" onclick="RichVineApp.generateFeeNotices()">
-              <i class="fas fa-print"></i> &nbsp;Generate &amp; Print School Fee Bills (PDF)
-            </button>
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px">
+              <button type="button" class="btn-secondary" style="background:#f0fdfa;color:#0f766e;border:1.5px solid #5eead4;font-weight:800;padding:11px 18px;border-radius:8px;cursor:pointer" onclick="RichVineApp.saveAllNextTermFees()">
+                <i class="fas fa-save"></i> &nbsp;Save Worksheet Fees
+              </button>
+              <button type="button" class="btn-primary" style="background:linear-gradient(135deg,#0b2b48 0%,#1e4976 100%);border:none;font-weight:900;padding:12px 28px;font-size:14.5px;letter-spacing:0.3px;box-shadow:0 4px 15px rgba(11,43,72,0.25);border-radius:8px" onclick="RichVineApp.generateFeeNotices()">
+                <i class="fas fa-print"></i> &nbsp;Generate &amp; Print School Fee Bills (PDF)
+              </button>
+            </div>
           </div>
 
         </div>
@@ -3866,6 +3873,9 @@
         </div>
       </div>
 
+      <!-- Per-Learner Unique Next-Term Bill Items -->
+      <div id="profile-unique-items-section" style="margin-top:14px"></div>
+
       <!-- Class Specific Fee Schedule Checklist (SS3 / JSS3) -->
       <div id="profile-class-fee-schedule" style="margin-top:14px"></div>
 
@@ -3876,6 +3886,7 @@
     </div>
     <div class="modal-footer" style="flex-wrap:wrap;gap:8px">
       <button class="btn-secondary" id="profile-btn-statement"><i class="fas fa-print"></i> Print Statement</button>
+      <button class="btn-secondary" id="profile-btn-unique-items" style="background:#f3e8ff;color:#6d28d9;border-color:#c4b5fd;font-weight:700"><i class="fas fa-tags"></i> Unique Next-Term Items</button>
       <button class="btn-secondary" id="profile-btn-fee-bill" style="background:#ccfbf1;color:#0f766e;border-color:#5eead4;font-weight:700"><i class="fas fa-file-invoice"></i> Print Next Term Bill</button>
       <button class="btn-secondary" id="profile-btn-status" style="background:#fef3c7;color:#92400e;border-color:#fcd34d;font-weight:700"><i class="fas fa-user-tag"></i> Change Status</button>
       <button class="btn-secondary" id="profile-btn-edit" style="background:#ede9fe;color:#7c3aed;border-color:#c4b5fd"><i class="fas fa-edit"></i> Edit Profile</button>
@@ -4685,11 +4696,11 @@
 <div id="toast" class="toast"></div>
 
 <!-- ═══════════════ SCRIPTS ═══════════════ -->
-<script src="js/data.js?v=20261109_v28_income_expenditure_staff_loans"></script>
-<script src="js/auth.js?v=20261109_v28_income_expenditure_staff_loans"></script>
-<script src="js/reports.js?v=20261109_v28_income_expenditure_staff_loans"></script>
-<script src="js/app.js?v=20261109_v28_income_expenditure_staff_loans"></script>
-<script type="module" src="js/firebase-config.js?v=20261109_v28_income_expenditure_staff_loans"></script>
+<script src="js/data.js?v=20261209_v30_pwa_unique_sync"></script>
+<script src="js/auth.js?v=20261209_v30_pwa_unique_sync"></script>
+<script src="js/reports.js?v=20261209_v30_pwa_unique_sync"></script>
+<script src="js/app.js?v=20261209_v30_pwa_unique_sync"></script>
+<script type="module" src="js/firebase-config.js?v=20261209_v30_pwa_unique_sync"></script>
 <script type="module">
   window.addEventListener("DOMContentLoaded", () => {
     // ── Firebase init & Realtime Listeners ──────────────────────────────
@@ -4705,7 +4716,8 @@
           onSnapshotChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); },
           onStaffChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); },
           onSalariesChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); },
-          onStaffLoansChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); }
+          onStaffLoansChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); },
+          onTutorialChange: () => { if (window.RichVineApp) window.RichVineApp.refreshCurrentTab(); }
         });
       } else if (syncAttempts > 40) {
         clearInterval(waitForFirebase);

@@ -2776,8 +2776,9 @@ class RichVineDB {
 
     this.save(db);
 
-    if (window.RichVineFirebase && window.RichVineFirebase.saveLog) {
-      window.RichVineFirebase.saveLog(log);
+    if (window.RichVineFirebase) {
+      if (window.RichVineFirebase.saveTutorialStudent) window.RichVineFirebase.saveTutorialStudent(student);
+      if (window.RichVineFirebase.saveLog) window.RichVineFirebase.saveLog(log);
     }
     return student;
   }
@@ -2809,6 +2810,10 @@ class RichVineDB {
     db.auditLogs.unshift(log);
 
     this.save(db);
+
+    if (window.RichVineFirebase && window.RichVineFirebase.saveTutorialStudent) {
+      window.RichVineFirebase.saveTutorialStudent(updated);
+    }
     return updated;
   }
 
@@ -2822,7 +2827,9 @@ class RichVineDB {
     db.tutorialStudents = db.tutorialStudents.filter(s => s.id !== id);
 
     // Also remove any linked payments
+    let removedPayIds = [];
     if (Array.isArray(db.tutorialPayments)) {
+      removedPayIds = db.tutorialPayments.filter(p => p.studentId === id).map(p => p.id);
       db.tutorialPayments = db.tutorialPayments.filter(p => p.studentId !== id);
     }
 
@@ -2831,6 +2838,14 @@ class RichVineDB {
     db.auditLogs.unshift(log);
 
     this.save(db);
+
+    if (window.RichVineFirebase) {
+      if (window.RichVineFirebase.deleteTutorialStudent) window.RichVineFirebase.deleteTutorialStudent(id);
+      if (window.RichVineFirebase.deleteTutorialPayment) {
+        removedPayIds.forEach(pId => window.RichVineFirebase.deleteTutorialPayment(pId));
+      }
+      if (window.RichVineFirebase.saveLog) window.RichVineFirebase.saveLog(log);
+    }
     return true;
   }
 
@@ -2921,8 +2936,9 @@ class RichVineDB {
 
     this.save(db);
 
-    if (window.RichVineFirebase && window.RichVineFirebase.saveLog) {
-      window.RichVineFirebase.saveLog(log);
+    if (window.RichVineFirebase) {
+      if (window.RichVineFirebase.saveTutorialPayment) window.RichVineFirebase.saveTutorialPayment(payment);
+      if (window.RichVineFirebase.saveLog) window.RichVineFirebase.saveLog(log);
     }
     return payment;
   }
@@ -2941,6 +2957,11 @@ class RichVineDB {
     db.auditLogs.unshift(log);
 
     this.save(db);
+
+    if (window.RichVineFirebase) {
+      if (window.RichVineFirebase.deleteTutorialPayment) window.RichVineFirebase.deleteTutorialPayment(id);
+      if (window.RichVineFirebase.saveLog) window.RichVineFirebase.saveLog(log);
+    }
     return true;
   }
 

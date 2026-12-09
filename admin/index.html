@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Admin Security Login - RICHVINE COLLEGE (2026/2027)</title>
-  <text y=%2226%22 font-size=%2228%22>🏛️</text></svg>">
   
   <!-- Tailwind CSS CDN -->
   <link rel="preconnect" href="https://cdn.tailwindcss.com">
@@ -34,7 +33,7 @@
     }
   </script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="../css/custom.css">
+  <link rel="stylesheet" href="../css/custom.css?v=20261209_v30_pwa_unique_sync">
   <!-- Progressive Web App (Desktop, Tablet, iOS & Android) -->
   <link rel="manifest" href="../manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="../assets/icons/icon-192.png">
@@ -44,7 +43,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="RichVine">
   <meta name="theme-color" content="#0284c7">
-  <script defer src="../js/pwa.js"></script>
+  <script defer src="../js/pwa.js?v=20261209_v30_pwa_unique_sync"></script>
 </head>
 <body class="bg-slate-900 text-slate-800 antialiased min-h-screen flex items-center justify-center p-4 relative overflow-x-hidden">
 
@@ -61,13 +60,18 @@
 
   <!-- Main Login Container -->
   <div class="relative z-10 w-full max-w-md my-8">
-    <div class="mb-4 flex justify-between items-center text-xs">
+    <div class="mb-4 flex flex-wrap justify-between items-center gap-2 text-xs">
       <a href="../index.html" class="inline-flex items-center text-sky-300 hover:text-white transition font-medium">
         <i class="fas fa-arrow-left mr-2"></i> Back to Public Website
       </a>
-      <div id="admin-login-clock" class="text-sky-300 font-semibold bg-sky-950/80 px-2.5 py-0.5 rounded border border-sky-500/30 flex items-center gap-1.5">
-        <i class="far fa-clock text-sky-400"></i>
-        <span id="login-clock-time">--:--:--</span>
+      <div class="flex items-center gap-2">
+        <button type="button" data-pwa-install hidden class="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 border border-sky-400/40 font-semibold transition cursor-pointer">
+          <i class="fas fa-download text-sky-300" aria-hidden="true"></i> <span>Install App</span>
+        </button>
+        <div id="admin-login-clock" class="text-sky-300 font-semibold bg-sky-950/80 px-2.5 py-0.5 rounded border border-sky-500/30 flex items-center gap-1.5">
+          <i class="far fa-clock text-sky-400"></i>
+          <span id="login-clock-time">--:--:--</span>
+        </div>
       </div>
     </div>
 
@@ -192,9 +196,9 @@
   </div>
 
   <!-- Scripts -->
-  <script src="../js/data.js"></script>
-  <script src="../js/auth.js"></script>
-  <script type="module" src="../js/firebase-config.js"></script>
+  <script src="../js/data.js?v=20261209_v30_pwa_unique_sync"></script>
+  <script src="../js/auth.js?v=20261209_v30_pwa_unique_sync"></script>
+  <script type="module" src="../js/firebase-config.js?v=20261209_v30_pwa_unique_sync"></script>
   <script>
     function togglePasswordVisibility() {
       const input = document.getElementById("login-password");

@@ -184,8 +184,6 @@ const RichVineApp = (() => {
     bindCurrencyInput(document.getElementById("enroll-term-fee"));
     bindCurrencyInput(document.getElementById("enroll-arrears"));
     bindCurrencyInput(document.getElementById("enroll-paid-so-far"));
-    bindCurrencyInput(document.getElementById("pay-amount"));
-    bindCurrencyInput(document.getElementById("exp-amount"));
 
     // Set default payment date on enrollment form to today
     const enrollPayDate = document.getElementById("enroll-payment-date");
@@ -1257,6 +1255,9 @@ const RichVineApp = (() => {
       editSummaryEl.textContent = items.length + ' item' + (items.length === 1 ? '' : 's') + ' (\u20a6' + formatAmount(total, true) + ')';
     }
 
+    var updatedStudent = RichVineDB.getStudentById(studentId);
+    if (updatedStudent) renderProfileUniqueItemsSection(updatedStudent);
+
     closeModal('modal-student-unique-items');
     renderFeeNoticeRoster();
     if (items.length) {
@@ -1532,6 +1533,28 @@ const RichVineApp = (() => {
         accountNumber: bankAcctNo
       }
     });
+  }
+
+  function saveAllNextTermFees() {
+    var feeInputs = document.querySelectorAll('.fn-student-fee-input');
+    if (!feeInputs.length) {
+      return showAlert('No learners currently displayed in the Next Term Fee worksheet.', 'info');
+    }
+    var updated = 0;
+    feeInputs.forEach(function(inp) {
+      var sId = inp.getAttribute('data-student-id');
+      var fee = parseFloat(inp.value);
+      if (sId && !isNaN(fee) && fee >= 0) {
+        try {
+          RichVineDB.updateStudent(sId, { nextTermFee: fee });
+          updated++;
+        } catch(err) {
+          console.warn('Could not save nextTermFee for', sId, err);
+        }
+      }
+    });
+    renderFeeNoticeRoster();
+    showToast('Saved next term fees for ' + updated + ' learner' + (updated === 1 ? '' : 's') + '.', 'success');
   }
 
     function onCatReportSectionChange() {
@@ -2205,6 +2228,30 @@ const RichVineApp = (() => {
     });
   }
 
+  function renderProfileUniqueItemsSection(student) {
+    const uniqueProfileEl = document.getElementById("profile-unique-items-section");
+    if (!uniqueProfileEl || !student) return;
+    const uItems = getStudentUniqueBillItems(student);
+    const uTotal = uItems.reduce((sum, it) => sum + it.amount, 0);
+    uniqueProfileEl.innerHTML = `
+      <div style="background:#faf5ff;border:1px solid #ddd6fe;border-radius:10px;padding:12px 14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:${uItems.length ? '8px' : '0'}">
+          <div>
+            <h4 style="font-size:13px;font-weight:700;color:#5b21b6;margin:0;display:flex;align-items:center;gap:6px">
+              <i class="fas fa-tags"></i> Unique Next-Term Bill Items (${uItems.length})
+            </h4>
+            <div style="font-size:11px;color:#6d28d9;margin-top:2px">
+              ${uItems.length ? 'Items billed only to this learner next term &bull; Subtotal: <b>₦' + formatAmount(uTotal, true) + '</b>' : 'No individual next-term items attached yet.'}
+            </div>
+          </div>
+          <button type="button" class="btn-sm" style="background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:5px 12px;font-size:11.5px;font-weight:700;cursor:pointer" onclick="RichVineApp.openStudentUniqueItemsModal('${student.id}')">
+            <i class="fas fa-sliders-h"></i> ${uItems.length ? 'Edit Items' : 'Add Unique Item'}
+          </button>
+        </div>
+        ${uItems.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${uItems.map(it => `<span style="background:#fff;border:1px solid #c4b5fd;color:#4c1d95;border-radius:8px;padding:4px 9px;font-size:11.5px;font-weight:600">${_escapeAttr(it.name)}: <b>₦${formatAmount(it.amount, true)}</b></span>`).join("")}</div>` : ''}
+      </div>`;
+  }
+
   // ── STUDENT PROFILE MODAL ─────────────────────────────────────────────────
   function openStudentProfile(studentId) {
     const student  = RichVineDB.getStudentById(studentId);
@@ -2235,6 +2282,8 @@ const RichVineApp = (() => {
 
     const imgEl = document.getElementById("profile-avatar");
     if (imgEl) imgEl.src = student.avatar || "https://via.placeholder.com/80";
+
+    renderProfileUniqueItemsSection(student);
 
     // Populate Class Fee Schedule for SSS 3 / JSS 3 in Profile Modal
     const profileScheduleEl = document.getElementById("profile-class-fee-schedule");
@@ -2413,6 +2462,12 @@ const RichVineApp = (() => {
     if (feeBillBtn) {
       feeBillBtn.onclick = () => {
         printSingleStudentBill(studentId);
+      };
+    }
+    const uniqueItemsBtn = document.getElementById("profile-btn-unique-items");
+    if (uniqueItemsBtn) {
+      uniqueItemsBtn.onclick = () => {
+        openStudentUniqueItemsModal(studentId);
       };
     }
     const statusBtn = document.getElementById("profile-btn-status");
@@ -6236,6 +6291,7 @@ const RichVineApp = (() => {
     applyBatchNextTermFee,
     printSingleStudentBill,
     generateFeeNotices,
+    saveAllNextTermFees,
     openStudentUniqueItemsModal,
     addStudentUniqueItemRow,
     removeStudentUniqueItemRow,
