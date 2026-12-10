@@ -179,8 +179,8 @@ window.RichVineFirebase = {
         const safeMap = {};
         Object.entries(clean.externalExamOverrides).slice(0, 30).forEach(([k, v]) => {
           const num = Number(v);
-          if (k && Number.isFinite(num) && num >= 0 && num <= 100000000) {
-            safeMap[String(k).slice(0, 50)] = Math.round(num * 100) / 100;
+          if (k && Number.isFinite(num) && (num === -1 || (num >= 0 && num <= 100000000))) {
+            safeMap[String(k).slice(0, 50)] = num === -1 ? -1 : Math.round(num * 100) / 100;
           }
         });
         clean.externalExamOverrides = safeMap;

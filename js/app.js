@@ -1297,7 +1297,7 @@ const RichVineApp = (() => {
           '</label>' +
           '<div style="display:flex;align-items:center;gap:3px">' +
             '<span style="font-size:11px;color:#64748b;font-weight:700">\u20a6</span>' +
-            '<input type="number" class="fn-exam-cfg-amt" data-exam-id="' + it.id + '" value="' + (it.amount || 0) + '" min="0" step="500" style="width:92px;padding:3px 6px;font-size:11.5px;font-weight:700;border:1px solid #cbd5e1;border-radius:4px;text-align:right">' +
+            '<input type="number" class="fn-exam-cfg-amt" data-exam-id="' + it.id + '" value="' + (it.amount || 0) + '" min="0" step="any" style="width:92px;padding:3px 6px;font-size:11.5px;font-weight:700;border:1px solid #cbd5e1;border-radius:4px;text-align:right">' +
           '</div>' +
         '</div>';
       }).join('');
@@ -1365,7 +1365,11 @@ const RichVineApp = (() => {
     var student = RichVineDB.getStudentById(studentId);
     if (!student) return showAlert('Learner not found.', 'error');
     var sName = (student.firstName ? (student.firstName + ' ' + (student.lastName || '')) : (student.name || 'Learner')).trim();
-    var sClass = student.currentClass || student.class || 'Unassigned';
+    var editModalEl = document.getElementById('modal-edit-student');
+    var pendingEditCls = (editModalEl && !editModalEl.classList.contains('hidden') && document.getElementById('edit-s-id')?.value === student.id)
+      ? document.getElementById('edit-s-class')?.value
+      : '';
+    var sClass = pendingEditCls || student.currentClass || student.class || 'Unassigned';
 
     _setVal('sef-student-id', student.id);
     _setText('sef-student-meta', sName + ' (' + (student.regNo || student.id) + ') • ' + sClass);
@@ -1405,8 +1409,8 @@ const RichVineApp = (() => {
         '</div>' +
         '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
           '<div style="display:flex;align-items:center;gap:4px">' +
-            '<span style="font-size:12px;font-weight:700;color:#64748b">\u20a6</span>' +
-            '<input type="number" class="form-control sef-amt-input" data-cat-id="' + item.id + '" value="' + curAmt + '" min="0" step="500" style="width:110px;padding:4px 8px;font-size:12.5px;font-weight:800;text-align:right;border:1.5px solid #f59e0b" oninput="RichVineApp.onStudentExamOverrideInput(\'' + item.id + '\')">' +
+            '<span style="font-size:11px;color:#78350f;font-weight:700">Rate \u20a6</span>' +
+            '<input type="number" class="form-control sef-amt-input" data-cat-id="' + item.id + '" value="' + curAmt + '" min="0" step="any" inputmode="decimal" style="width:115px;padding:4px 8px;font-size:12.5px;font-weight:800;text-align:right;border:1.5px solid #f59e0b" oninput="RichVineApp.onStudentExamOverrideInput(\'' + item.id + '\')">' +
           '</div>' +
           '<button type="button" class="btn-sm" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer" onclick="RichVineApp.waiveStudentExamItem(\'' + item.id + '\')" title="Waive to \u20a60">Waive</button>' +
           '<button type="button" class="btn-sm" style="background:#f8fafc;color:#475569;border:1px solid #cbd5e1;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:600;cursor:pointer" onclick="RichVineApp.resetStudentExamItem(\'' + item.id + '\')" title="Reset to class rate">Default</button>' +
@@ -1501,8 +1505,11 @@ const RichVineApp = (() => {
     RichVineDB.updateStudent(studentId, { externalExamOverrides: overrides });
     closeModal('modal-student-exam-fees');
     renderFeeNoticeRoster();
+    if (typeof loadLearnersTab === 'function') { try { loadLearnersTab(); } catch (_) {} }
 
-    // Refresh open profile or payment checklist if currently open for same learner
+    // Refresh open edit modal, profile, or payment checklist if currently open for same learner
+    var updatedStudent = RichVineDB.getStudentById(studentId);
+    if (updatedStudent) _updateEditStudentExamSummary(updatedStudent);
     var profNameEl = document.getElementById('profile-name');
     var profModal = document.getElementById('modal-student-profile');
     if (profModal && !profModal.classList.contains('hidden') && profNameEl) {
@@ -1510,9 +1517,8 @@ const RichVineApp = (() => {
     }
     var payModal = document.getElementById('modal-record-payment');
     var payStudentId = document.getElementById('pay-student-id')?.value || '';
-    if (payModal && !payModal.classList.contains('hidden') && payStudentId === studentId) {
-      var updatedStudent = RichVineDB.getStudentById(studentId);
-      if (updatedStudent) _renderPayModalClassFees(updatedStudent);
+    if (payModal && !payModal.classList.contains('hidden') && payStudentId === studentId && updatedStudent) {
+      _renderPayModalClassFees(updatedStudent);
     }
 
     var sName = (student.firstName ? (student.firstName + ' ' + (student.lastName || '')) : (student.name || 'Learner')).trim();
@@ -1625,10 +1631,10 @@ const RichVineApp = (() => {
           '</button>' +
           '<div style="font-size:10px;color:#b45309;margin-top:2px;max-width:205px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escapeAttr(examNamesPreview) + '</div>' +
         '</div>';
-      } else if (includeExams && (examStatuses.length > 0 || isExamClass)) {
+      } else if (examStatuses.length > 0 || isExamClass) {
         examCellHtml = '<div style="margin-top:4px">' +
-          '<button type="button" class="btn-sm" onclick="RichVineApp.openStudentExamFeesModal(\'' + s.id + '\')" style="display:inline-flex;align-items:center;gap:4px;background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:700;cursor:pointer" title="Click to view or adjust exam fee rates: ' + _escapeAttr(examNamesPreview) + '">' +
-            '<i class="fas fa-check-circle"></i> Exam Fees Paid' + (examStatuses.length ? (' (' + examStatuses.length + ')') : '') + ' <i class="fas fa-pen" style="font-size:9px;opacity:.7"></i>' +
+          '<button type="button" class="btn-sm" onclick="RichVineApp.openStudentExamFeesModal(\'' + s.id + '\')" style="display:inline-flex;align-items:center;gap:4px;background:' + (includeExams ? '#dcfce7' : '#fef3c7') + ';color:' + (includeExams ? '#15803d' : '#92400e') + ';border:1px solid ' + (includeExams ? '#bbf7d0' : '#f59e0b') + ';border-radius:6px;padding:3px 7px;font-size:10px;font-weight:700;cursor:pointer" title="Click to view or adjust exam fee rates / discounts: ' + _escapeAttr(examNamesPreview) + '">' +
+            '<i class="fas fa-' + (includeExams ? 'check-circle' : 'graduation-cap') + '"></i> ' + (includeExams ? ('Exam Fees Paid' + (examStatuses.length ? (' (' + examStatuses.length + ')') : '')) : 'Edit Exam Fees') + (hasDiscount ? ' <span style="background:#b45309;color:#fff;padding:0 4px;border-radius:3px;font-size:9px">DISC</span>' : '') + ' <i class="fas fa-pen" style="font-size:9px;opacity:.75"></i>' +
           '</button>' +
         '</div>';
       }
@@ -4104,6 +4110,35 @@ const RichVineApp = (() => {
     showToast(message, type, duration);
   }
 
+  function _updateEditStudentExamSummary(student, classNameOverride) {
+    const group = document.getElementById('edit-s-exam-fees-group');
+    const summaryEl = document.getElementById('edit-s-exam-fees-summary');
+    if (!group || !summaryEl || !student) return;
+    const cls = classNameOverride || student.currentClass || student.class || '';
+    const isExamClass = /\b(?:primary\s*6|basic\s*6|jss\s*3|sss\s*3|ss\s*3)/i.test(cls);
+    if (!isExamClass) {
+      group.style.display = 'none';
+      return;
+    }
+    group.style.display = '';
+    const tempStudent = classNameOverride ? { ...student, currentClass: cls, class: cls } : student;
+    const statuses = (RichVineDB.getStudentExternalExamStatuses)
+      ? RichVineDB.getStudentExternalExamStatuses(tempStudent, { ...(RichVineDB.getConfig()?.externalExamConfig || {}), enabled: true })
+      : [];
+    if (!statuses.length) {
+      summaryEl.textContent = 'External exam schedule available — click to edit/discount';
+      return;
+    }
+    const dueItems = statuses.filter(it => (Number(it.balance) || 0) > 0);
+    const totalBal = dueItems.reduce((sum, it) => sum + (Number(it.balance) || 0), 0);
+    const discCount = statuses.filter(it => it.isDiscounted || it.isWaived).length;
+    if (dueItems.length > 0) {
+      summaryEl.textContent = `${dueItems.length} item${dueItems.length === 1 ? '' : 's'} due (₦${formatAmount(totalBal, true)})${discCount ? ` • ${discCount} discounted/waived` : ''}`;
+    } else {
+      summaryEl.textContent = `✓ All ${statuses.length} exam fee(s) cleared${discCount ? ` (${discCount} discounted/waived)` : ''}`;
+    }
+  }
+
   // ── EDIT STUDENT MODAL ─────────────────────────────────────────────────
   function openEditStudentModal(studentId) {
     const s = RichVineDB.getStudentById(studentId);
@@ -4168,6 +4203,11 @@ const RichVineApp = (() => {
       const uTot = uItems.reduce((sum, it) => sum + it.amount, 0);
       editUniqueSummary.textContent = `${uItems.length} item${uItems.length === 1 ? '' : 's'} (\u20a6${formatAmount(uTot, true)})`;
     }
+    _updateEditStudentExamSummary(s, rawCurrentClass);
+    classSel.onchange = () => {
+      const latestStudent = RichVineDB.getStudentById(s.id) || s;
+      _updateEditStudentExamSummary(latestStudent, classSel.value);
+    };
     form.querySelector('#edit-s-arrears').value = formatAmount(openingArrears || 0, true);
     bindCurrencyInput(form.querySelector('#edit-s-term-fee'));
     bindCurrencyInput(form.querySelector('#edit-s-arrears'));
