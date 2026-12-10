@@ -114,7 +114,25 @@ const DEFAULT_DATA = {
     adminContact: "09053126809",
     currentSession: "2026/2027",
     currentTerm: "1st Term",
-    currency: "₦"
+    currency: "₦",
+    externalExamConfig: {
+      enabled: true,
+      items: {
+        common_entrance_fee: { enabled: true, amount: 25000, label: "Common Entrance / First School Leaving Exam Fee", forClass: "Primary 6" },
+        primary6_lesson_fee: { enabled: true, amount: 10000, label: "Basic 6 / Primary 6 Exam Extension Lesson Fee", forClass: "Primary 6" },
+        bece_fee:            { enabled: true, amount: 25000, label: "BECE Examination Fee", forClass: "JSS 3" },
+        bece_lesson_fee:     { enabled: true, amount: 10000, label: "BECE Lesson Fee", forClass: "JSS 3" },
+        waec_fee:            { enabled: true, amount: 65000, label: "WAEC Examination Fee", forClass: "SSS 3" },
+        neco_fee:            { enabled: true, amount: 60000, label: "NECO Examination Fee", forClass: "SSS 3" },
+        waec_logistics:      { enabled: true, amount: 20000, label: "WAEC Logistics Fee", forClass: "SSS 3" },
+        neco_logistics:      { enabled: true, amount: 20000, label: "NECO Logistics Fee", forClass: "SSS 3" },
+        waec_id_card:        { enabled: true, amount: 4000,  label: "WAEC ID Card Fee", forClass: "SSS 3" },
+        neco_id_card:        { enabled: true, amount: 4000,  label: "NECO ID Card Fee", forClass: "SSS 3" },
+        lessons_fee:         { enabled: true, amount: 25000, label: "Morning & Afternoon Extension Lesson Fee", forClass: "SSS 3" },
+        mock_exams_fee:      { enabled: true, amount: 10000, label: "3 Mock Exams Fee", forClass: "SSS 3" },
+        practical_fee:       { enabled: true, amount: 10000, label: "BOTH WAEC & NECO Practical Fee", forClass: "SSS 3" }
+      }
+    }
   },
 
   classes: ALL_CLASSES,
@@ -130,19 +148,22 @@ const DEFAULT_DATA = {
     { id: "textbook", name: "Textbooks", hasMeta: true, metaType: "textbook" },
     { id: "misc_1", name: "Miscellaneous 1 (Development / PTA)", hasMeta: false },
     { id: "misc_2", name: "Miscellaneous 2 (ICT / Computer Lab)", hasMeta: false },
+    // Primary 6 / Basic 6 External Examination Fees
+    { id: "common_entrance_fee", name: "Common Entrance / First School Leaving Exam Fee", defaultAmount: 25000, hasMeta: false, forClass: "Primary 6", isExternalExam: true },
+    { id: "primary6_lesson_fee", name: "Basic 6 / Primary 6 Exam Extension Lesson Fee", defaultAmount: 10000, hasMeta: false, forClass: "Primary 6", isExternalExam: true },
     // JSS 3 Special Examination Fees
-    { id: "bece_fee", name: "BECE Examination Fee", hasMeta: false, forClass: "JSS 3" },
-    { id: "bece_lesson_fee", name: "BECE Lesson Fee", hasMeta: false, forClass: "JSS 3" },
+    { id: "bece_fee", name: "BECE Examination Fee", defaultAmount: 25000, hasMeta: false, forClass: "JSS 3", isExternalExam: true },
+    { id: "bece_lesson_fee", name: "BECE Lesson Fee", defaultAmount: 10000, hasMeta: false, forClass: "JSS 3", isExternalExam: true },
     // SS3 Special Senior School Fees & Official Pricing
-    { id: "waec_fee", name: "WAEC Examination Fee", defaultAmount: 65000, hasMeta: false, forClass: "SSS 3" },
-    { id: "neco_fee", name: "NECO Examination Fee", defaultAmount: 60000, hasMeta: false, forClass: "SSS 3" },
-    { id: "waec_logistics", name: "WAEC Logistics Fee", defaultAmount: 20000, hasMeta: false, forClass: "SSS 3" },
-    { id: "neco_logistics", name: "NECO Logistics Fee", defaultAmount: 20000, hasMeta: false, forClass: "SSS 3" },
-    { id: "waec_id_card", name: "WAEC ID Card Fee", defaultAmount: 4000, hasMeta: false, forClass: "SSS 3" },
-    { id: "neco_id_card", name: "NECO ID Card Fee", defaultAmount: 4000, hasMeta: false, forClass: "SSS 3" },
-    { id: "lessons_fee", name: "Morning & Afternoon Extension Lesson Fee", defaultAmount: 25000, hasMeta: false, forClass: "SSS 3" },
-    { id: "mock_exams_fee", name: "3 Mock Exams Fee", defaultAmount: 10000, hasMeta: false, forClass: "SSS 3" },
-    { id: "practical_fee", name: "BOTH WAEC & NECO Practical Fee", defaultAmount: 10000, hasMeta: false, forClass: "SSS 3" },
+    { id: "waec_fee", name: "WAEC Examination Fee", defaultAmount: 65000, hasMeta: false, forClass: "SSS 3", isExternalExam: true },
+    { id: "neco_fee", name: "NECO Examination Fee", defaultAmount: 60000, hasMeta: false, forClass: "SSS 3", isExternalExam: true },
+    { id: "waec_logistics", name: "WAEC Logistics Fee", defaultAmount: 20000, hasMeta: false, forClass: "SSS 3", isExternalExam: true },
+    { id: "neco_logistics", name: "NECO Logistics Fee", defaultAmount: 20000, hasMeta: false, forClass: "SSS 3", isExternalExam: true },
+    { id: "waec_id_card", name: "WAEC ID Card Fee", defaultAmount: 4000, hasMeta: false, forClass: "SSS 3", isExternalExam: true },
+    { id: "neco_id_card", name: "NECO ID Card Fee", defaultAmount: 4000, hasMeta: false, forClass: "SSS 3", isExternalExam: true },
+    { id: "lessons_fee", name: "Morning & Afternoon Extension Lesson Fee", defaultAmount: 25000, hasMeta: false, forClass: "SSS 3", isExternalExam: true },
+    { id: "mock_exams_fee", name: "3 Mock Exams Fee", defaultAmount: 10000, hasMeta: false, forClass: "SSS 3", isExternalExam: true },
+    { id: "practical_fee", name: "BOTH WAEC & NECO Practical Fee", defaultAmount: 10000, hasMeta: false, forClass: "SSS 3", isExternalExam: true },
     { id: "camping_fee", name: "Monthly Intensive Camping Fee", hasMeta: false, forClass: "SSS 3" },
     { id: "other_special_fee", name: "Other SS3 Special / Optional Fees", hasMeta: true, metaType: "other_special", forClass: "SSS 3" }
   ],
@@ -278,8 +299,13 @@ class RichVineDB {
       }
       data.config.adminContact = "09053126809";
 
-      if (!data.feeCategories || !data.feeCategories.some(c => c.id === "stationery")) {
+      if (!data.feeCategories || !data.feeCategories.some(c => c.id === "common_entrance_fee")) {
         data.feeCategories = DEFAULT_DATA.feeCategories;
+        needsSave = true;
+      }
+      if (!data.config.externalExamConfig || !data.config.externalExamConfig.items) {
+        data.config.externalExamConfig = JSON.parse(JSON.stringify(DEFAULT_DATA.config.externalExamConfig));
+        needsSave = true;
       }
 
       this._cache = data;
@@ -406,14 +432,95 @@ class RichVineDB {
   static getFeeCategories(className = "") {
     const all = this.get().feeCategories;
     if (!className) return all;
-    const isSS3 = className.includes("SSS 3");
-    const isJSS3 = className.includes("JSS 3");
+    const isPrimary6 = /primary\s*6|basic\s*6/i.test(className);
+    const isSS3 = /\b(?:sss|ss)\s*3/i.test(className);
+    const isJSS3 = /\bjss\s*3/i.test(className);
     return all.filter(c => {
       if (!c.forClass) return true;
+      if (c.forClass === "Primary 6") return isPrimary6;
       if (c.forClass === "SSS 3") return isSS3;
       if (c.forClass === "JSS 3") return isJSS3;
       return false;
     });
+  }
+
+  static getExternalExamSchedule(className = "", configOverride = null) {
+    const db = this.get();
+    const defaultItems = DEFAULT_DATA.config.externalExamConfig.items;
+    const cfg = configOverride || db.config?.externalExamConfig || DEFAULT_DATA.config.externalExamConfig;
+    const cfgItems = (cfg && cfg.items) ? cfg.items : {};
+
+    const isPrimary6 = /primary\s*6|basic\s*6/i.test(className || "");
+    const isJSS3 = /\bjss\s*3/i.test(className || "");
+    const isSS3 = /\b(?:sss|ss)\s*3/i.test(className || "");
+
+    const cats = (db.feeCategories || DEFAULT_DATA.feeCategories).filter(c => c && c.isExternalExam);
+    const out = [];
+    cats.forEach(cat => {
+      if (className) {
+        if (cat.forClass === "Primary 6" && !isPrimary6) return;
+        if (cat.forClass === "JSS 3" && !isJSS3) return;
+        if (cat.forClass === "SSS 3" && !isSS3) return;
+      }
+      const def = defaultItems[cat.id] || {};
+      const custom = cfgItems[cat.id] || {};
+      const enabled = custom.enabled !== undefined ? Boolean(custom.enabled) : (def.enabled !== undefined ? Boolean(def.enabled) : true);
+      const amount = custom.amount !== undefined && custom.amount !== null && custom.amount !== ""
+        ? (Number(custom.amount) || 0)
+        : (Number(def.amount ?? cat.defaultAmount) || 0);
+      out.push({
+        id: cat.id,
+        name: custom.label || def.label || cat.name,
+        forClass: cat.forClass,
+        enabled,
+        amount
+      });
+    });
+    return out;
+  }
+
+  static getStudentUnpaidExternalExams(studentOrId, configOverride = null) {
+    const db = this.get();
+    const student = typeof studentOrId === "string"
+      ? (db.students || []).find(s => s.id === studentOrId)
+      : studentOrId;
+    if (!student || (student.status && student.status !== "Active")) return [];
+
+    const cfg = configOverride || db.config?.externalExamConfig || DEFAULT_DATA.config.externalExamConfig;
+    if (cfg && cfg.enabled === false) return [];
+
+    const cls = student.currentClass || student.class || "";
+    const schedule = this.getExternalExamSchedule(cls, cfg);
+    if (!schedule.length) return [];
+
+    // Check across all student payments (so exam fees already paid in earlier terms stay cleared)
+    const studentPayments = this.getPayments({ studentId: student.id });
+    const manualUniqueNames = new Set(
+      (Array.isArray(student.nextTermUniqueItems) ? student.nextTermUniqueItems : [])
+        .map(it => String(it && it.name ? it.name : "").trim().toLowerCase())
+    );
+
+    const unpaid = [];
+    schedule.forEach(item => {
+      if (!item.enabled || item.amount <= 0) return;
+      if (manualUniqueNames.has(item.name.trim().toLowerCase())) return;
+      const paid = this.getStudentCatPaidTotal(studentPayments, { id: item.id, name: item.name });
+      const remaining = Math.max(0, Math.round((item.amount - paid) * 100) / 100);
+      if (remaining > 0) {
+        unpaid.push({
+          categoryId: item.id,
+          name: paid > 0 ? `${item.name} (Unpaid Bal)` : item.name,
+          rawName: item.name,
+          forClass: item.forClass,
+          expectedAmount: item.amount,
+          paidAmount: paid,
+          amount: remaining,
+          isPartial: paid > 0,
+          isExternalExam: true
+        });
+      }
+    });
+    return unpaid;
   }
 
   // ── Tuition vs Other Fee Classification ─────────────────────────────────
@@ -510,6 +617,14 @@ class RichVineDB {
     if (targetId === "bece_lesson_fee") {
       return (cId.includes("bece") || cName.includes("bece")) &&
         (cId.includes("lesson") || cName.includes("lesson"));
+    }
+    if (targetId === "common_entrance_fee") {
+      return cId.includes("common_entrance") || cName.includes("common entrance") ||
+        cName.includes("first school leaving") || cName.includes("fslc");
+    }
+    if (targetId === "primary6_lesson_fee") {
+      return cId.includes("primary6_lesson") ||
+        ((cName.includes("primary 6") || cName.includes("basic 6")) && cName.includes("lesson"));
     }
     if (targetId === "mock_exams_fee") {
       return cId.includes("mock") || cName.includes("mock");

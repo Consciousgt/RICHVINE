@@ -1,10 +1,18 @@
 rules_version = '2';
 
 // ===============================================================
-// RichVine College - Cloud Firestore Security Rules v5
+// RichVine College - Cloud Firestore Security Rules v6
 // Firebase Project: richvine-4696c
 // Academic Session: 2026/2027
-// Last Updated: 2026-12-06
+// Last Updated: 2026-12-10
+// Changelog v6:
+//   - Added optional `externalExamConfig` validation to `isValidSchoolConfig(docId)`
+//     for `schoolConfig/current` supporting Primary/Basic 6, JSS 3, and SSS 3
+//     external examination billing configuration.
+//   - Verified `students` (`currentTermUniqueItems`, `nextTermUniqueItems`) and
+//     `payments` (`category`, `categoryName`) validators permit all external
+//     exam fee categories (`common_entrance_fee`, `primary6_lesson_fee`,
+//     `bece_fee`, `bece_lesson_fee`, `waec_fee`, `neco_fee`, etc.).
 // Changelog v5:
 //   - Removed deprecated `cbtSubmissions` rules (RichVine refocused on
 //     School Financial, Accounting, Bookkeeping & Stock Inventory).
@@ -37,7 +45,7 @@ rules_version = '2';
 // 13. `tutorialStudents/{studentId}`: BECE/WAEC tutorial learners.
 // 14. `tutorialPayments/{paymentId}`: Tutorial fee payment logs, optional `session`/`term`.
 // 15. `sessionSnapshots/{snapId}`: Term/session rollover financial and enrollment snapshots.
-// 16. `schoolConfig/{docId}`: Active school configuration (e.g., `schoolConfig/current` with `currentSession`, `currentTerm`, school profile, `bankDetails`).
+// 16. `schoolConfig/{docId}`: Active school configuration (e.g., `schoolConfig/current` with `currentSession`, `currentTerm`, school profile, `bankDetails`, `externalExamConfig`).
 // ===============================================================
 
 service cloud.firestore {
@@ -532,6 +540,15 @@ service cloud.firestore {
           (!('name' in data.bankDetails) || (data.bankDetails.name is string && data.bankDetails.name.size() <= 100)) &&
           (!('accountName' in data.bankDetails) || (data.bankDetails.accountName is string && data.bankDetails.accountName.size() <= 150)) &&
           (!('accountNumber' in data.bankDetails) || (data.bankDetails.accountNumber is string && data.bankDetails.accountNumber.size() <= 40))
+        )) &&
+        (!('externalExamConfig' in data) || data.externalExamConfig == null || (
+          data.externalExamConfig is map &&
+          data.externalExamConfig.keys().size() <= 20 &&
+          (!('enabled' in data.externalExamConfig) || data.externalExamConfig.enabled == null || data.externalExamConfig.enabled is bool) &&
+          (!('items' in data.externalExamConfig) || data.externalExamConfig.items == null || (
+            data.externalExamConfig.items is map &&
+            data.externalExamConfig.items.keys().size() <= 50
+          ))
         )) &&
         validOptionalString('updatedAt', 0, 50);
     }

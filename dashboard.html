@@ -2146,6 +2146,30 @@
             <div id="fn-additional-fees-container" style="display:flex;flex-direction:column;gap:8px"></div>
           </div>
 
+          <!-- Row 3B: Unpaid External Exam Fees Auto-Billing (Primary/Basic 6, JSS 3, SSS 3) -->
+          <div id="fn-external-exams-box" style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:8px;padding:12px 14px;margin-bottom:16px">
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;font-weight:800;color:#78350f">
+                <input type="checkbox" id="fn-include-unpaid-exams" checked style="width:16px;height:16px;accent-color:#d97706" onchange="RichVineApp.onToggleUnpaidExamsInBill()">
+                <span><i class="fas fa-graduation-cap" style="color:#d97706"></i> &nbsp;Include Unpaid External Exam Fees (Primary / Basic 6, JSS 3 BECE &amp; Lesson, SSS 3 WAEC / NECO)</span>
+              </label>
+              <button type="button" class="btn-sm" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:4px 10px;font-size:11.5px;font-weight:700;cursor:pointer" onclick="RichVineApp.toggleExamConfigPanel()">
+                <i class="fas fa-sliders-h"></i> Configure Exam Fees &amp; Amounts
+              </button>
+            </div>
+            <div style="font-size:11px;color:#92400e;margin-top:4px">
+              Learners in <b>Primary 6 / Basic 6</b>, <b>JSS 3</b>, and <b>SSS 3</b> who have already paid in full are automatically skipped — only unpaid exam fees or remaining balances appear on their Next Term Bill.
+            </div>
+            <div id="fn-exam-config-panel" class="hidden" style="margin-top:12px;padding-top:12px;border-top:1px dashed #f59e0b">
+              <div id="fn-exam-config-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:10px"></div>
+              <div style="display:flex;justify-content:flex-end">
+                <button type="button" class="btn-sm" style="background:#b45309;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer" onclick="RichVineApp.saveExternalExamConfig()">
+                  <i class="fas fa-save"></i> Save External Exam Rates
+                </button>
+              </div>
+            </div>
+          </div>
+
           <!-- Row 4: Interactive Learner Next Term Fees Worksheet -->
           <div id="fn-roster-section" style="background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:8px;padding:14px;margin-bottom:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px">
@@ -2175,7 +2199,7 @@
                     <th style="padding:7px 8px">Class</th>
                     <th style="padding:7px 8px;text-align:right">Current Fee</th>
                     <th style="padding:7px 8px;text-align:right;width:150px;color:#0d9488">Next Term Fee (₦)</th>
-                    <th style="padding:7px 8px;min-width:155px;color:#6d28d9">Unique Items</th>
+                    <th style="padding:7px 8px;min-width:190px;color:#6d28d9">Unique &amp; Unpaid Exam Items</th>
                     <th style="padding:7px 8px;text-align:right">Prior Arrears</th>
                     <th style="padding:7px 8px;text-align:right;font-weight:800">Total Due</th>
                     <th style="padding:7px 8px;width:75px;text-align:center">Action</th>
@@ -4699,11 +4723,11 @@
 <div id="toast" class="toast"></div>
 
 <!-- ═══════════════ SCRIPTS ═══════════════ -->
-<script src="js/data.js?v=20261210_v32_edit_sync_fix"></script>
-<script src="js/auth.js?v=20261210_v32_edit_sync_fix"></script>
-<script src="js/reports.js?v=20261210_v32_edit_sync_fix"></script>
-<script src="js/app.js?v=20261210_v32_edit_sync_fix"></script>
-<script type="module" src="js/firebase-config.js?v=20261210_v32_edit_sync_fix"></script>
+<script src="js/data.js?v=20261210_v33_external_exams_bill"></script>
+<script src="js/auth.js?v=20261210_v33_external_exams_bill"></script>
+<script src="js/reports.js?v=20261210_v33_external_exams_bill"></script>
+<script src="js/app.js?v=20261210_v33_external_exams_bill"></script>
+<script type="module" src="js/firebase-config.js?v=20261210_v33_external_exams_bill"></script>
 <script type="module">
   window.addEventListener("DOMContentLoaded", () => {
     // ── Firebase init & Realtime Listeners ──────────────────────────────

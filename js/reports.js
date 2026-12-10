@@ -4023,9 +4023,32 @@ const RichVineReports = (() => {
         }
       });
 
-      var totalDue = termFee + addTotal + uniqueTotal + arrears;
+      // Build learner-specific unpaid external exam rows (Basic/Primary 6, JSS 3, SSS 3)
+      var includeUnpaidExams = options.includeUnpaidExams !== false;
+      var studentUnpaidExamsMap = options.studentUnpaidExamsMap || {};
+      var rawExams = !includeUnpaidExams
+        ? []
+        : (Array.isArray(studentUnpaidExamsMap[s.id])
+            ? studentUnpaidExamsMap[s.id]
+            : ((typeof RichVineDB !== 'undefined' && typeof RichVineDB.getStudentUnpaidExternalExams === 'function')
+                ? RichVineDB.getStudentUnpaidExternalExams(s)
+                : []));
+      var examRowsHtml = '';
+      var examsTotal = 0;
+      var examCount = 0;
+      rawExams.forEach(function(eItem) {
+        var eAmt = Number(eItem.amount) || 0;
+        var eName = (eItem.name || '').trim();
+        if (eAmt > 0 && eName) {
+          examsTotal += eAmt;
+          examCount += 1;
+          examRowsHtml += '<tr class="row-exam"><td class="item-name"><span class="badge-exam">EXTERNAL EXAM</span> ' + esc(eName) + '</td><td class="amt">' + currency + fmt(eAmt) + '</td></tr>';
+        }
+      });
+
+      var totalDue = termFee + addTotal + uniqueTotal + examsTotal + arrears;
       var inWords  = amountToWords(totalDue);
-      var extraRowCount = addCount + uniqueCount;
+      var extraRowCount = addCount + uniqueCount + examCount;
       var tableDensityClass = extraRowCount >= 5 ? ' ultra-compact' : (extraRowCount >= 3 ? ' compact' : '');
 
       var arrearsRow = arrears > 0
@@ -4090,6 +4113,7 @@ const RichVineReports = (() => {
         +       '<td class="amt">' + currency + fmt(termFee) + '</td>'
         +     '</tr>'
         +     addRowsHtml
+        +     examRowsHtml
         +     uniqueRowsHtml
         +     arrearsRow
         +     '<tr class="row-total">'
@@ -4430,6 +4454,9 @@ const RichVineReports = (() => {
       + '.row-unique { background: #faf5ff; }'
       + '.row-unique .item-name { color: #5b21b6; font-weight: 700; }'
       + '.badge-unique { background: #7c3aed; color: #fff; font-size: 6px; font-weight: 800; padding: 1px 3.5px; border-radius: 2px; margin-right: 3px; vertical-align: middle; }'
+      + '.row-exam { background: #fffbeb; }'
+      + '.row-exam .item-name { color: #92400e; font-weight: 700; }'
+      + '.badge-exam { background: #d97706; color: #fff; font-size: 6px; font-weight: 800; padding: 1px 3.5px; border-radius: 2px; margin-right: 3px; vertical-align: middle; }'
       + '.inv-fee-table th {'
       + '  background: #1e293b;'
       + '  color: #ffffff;'
