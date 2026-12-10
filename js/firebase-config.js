@@ -577,6 +577,27 @@ window.RichVineFirebase = {
     }
   },
 
+  _diagnoseStudentRuleCompliance(clean, docId) {
+    const issues = [];
+    if (!clean || typeof clean !== "object") return ["Missing payload"];
+    const req = ["id", "regNo", "firstName", "lastName", "currentClass", "enrolledDate"];
+    req.forEach(k => { if (!(k in clean) || typeof clean[k] !== "string") issues.push(`${k}:not-string`); });
+    if (clean.id !== docId) issues.push(`id-mismatch(${clean.id}!=${docId})`);
+    if (typeof clean.id === "string" && (clean.id.length < 3 || clean.id.length > 50)) issues.push(`id-len(${clean.id.length})`);
+    if (typeof clean.regNo === "string" && (clean.regNo.length < 3 || clean.regNo.length > 50)) issues.push(`regNo-len(${clean.regNo.length})`);
+    if (typeof clean.firstName === "string" && (clean.firstName.length < 1 || clean.firstName.length > 60)) issues.push(`firstName-len(${clean.firstName.length})`);
+    if (typeof clean.lastName === "string" && (clean.lastName.length < 1 || clean.lastName.length > 60)) issues.push(`lastName-len(${clean.lastName.length})`);
+    if (typeof clean.currentClass === "string" && (clean.currentClass.length < 1 || clean.currentClass.length > 50)) issues.push(`currentClass-len(${clean.currentClass.length})`);
+    if (typeof clean.enrolledDate === "string" && (clean.enrolledDate.length < 8 || clean.enrolledDate.length > 30)) issues.push(`enrolledDate-len(${clean.enrolledDate.length})`);
+    ["arrears", "openingArrears", "termFee", "nextTermFee"].forEach(n => {
+      if (n in clean && clean[n] != null && (typeof clean[n] !== "number" || !Number.isFinite(clean[n]) || clean[n] < 0 || clean[n] > 100000000)) {
+        // Ignore FieldValue sentinels (deleteField)
+        if (typeof clean[n] !== "object") issues.push(`${n}-bad(${clean[n]})`);
+      }
+    });
+    return issues;
+  },
+
   async _writeStudentDoc(student) {
     const clean = this._sanitizeStudentForCloud(student);
     const ref = doc(db, "students", student.id);
@@ -623,7 +644,13 @@ window.RichVineFirebase = {
       console.log("[Firebase] Student synced to cloud:", student.id);
       return { ok: true };
     } catch (e) {
-      console.error("[Firebase] saveStudent failed:", e?.code, e?.message, { id: student?.id });
+      const cleanCheck = this._sanitizeStudentForCloud(student || {});
+      const ruleIssues = this._diagnoseStudentRuleCompliance(cleanCheck, student?.id);
+      console.error("[Firebase v41] saveStudent failed:", e?.code, e?.message, {
+        id: student?.id,
+        ruleIssues,
+        keys: Object.keys(cleanCheck || {})
+      });
       const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
       const target = localDb?.students?.find(s => s.id === student?.id);
       if (target) {
@@ -634,15 +661,18 @@ window.RichVineFirebase = {
       if (typeof window !== "undefined" && window.RichVineApp && typeof window.RichVineApp.showToast === "function" && navigator.onLine !== false) {
         const msg = String(e?.message || "");
         const isRuleErr = e?.code === "permission-denied" || /permission/i.test(msg);
+        const detail = ruleIssues.length
+          ? `Field issue [${ruleIssues.join(", ")}]`
+          : `All student fields valid — publish firestore.rules v8 to Firebase Console (richvine-4696c)`;
         window.RichVineApp.showToast(
           isRuleErr
-            ? `⚠️ Saved locally ONLY: Firebase rejected the cloud write (${e?.code || "permission-denied"}). Publish latest firestore.rules v8 in Firebase Console for richvine-4696c.`
-            : `⚠️ Cloud sync pending for ${student?.firstName || "learner"}: ${msg || "Check internet connection"}`,
+            ? `⚠️ [v41] Cloud write rejected (${e?.code || "permission-denied"}): ${detail}.`
+            : `⚠️ [v41] Cloud sync pending for ${student?.firstName || "learner"}: ${msg || "Check internet connection"}`,
           "warning",
-          7000
+          8000
         );
       }
-      return { ok: false, error: e?.message || "Sync failed", code: e?.code };
+      return { ok: false, error: e?.message || "Sync failed", code: e?.code, ruleIssues };
     }
   },
 
