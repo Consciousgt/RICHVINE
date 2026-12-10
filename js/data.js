@@ -397,7 +397,13 @@ class RichVineDB {
   static getConfig() { return this.get().config; }
   static updateConfig(newConfig) {
     const db = this.get();
-    db.config = { ...db.config, ...newConfig };
+    db.config = {
+      ...db.config,
+      ...newConfig,
+      _pendingConfigUpload: true,
+      _configEditedAt: Date.now(),
+      updatedAt: new Date().toISOString()
+    };
     this.save(db);
     if (typeof window !== "undefined" && window.RichVineFirebase && window.RichVineFirebase.saveSchoolConfig) {
       try { window.RichVineFirebase.saveSchoolConfig(db.config); } catch (_) {}

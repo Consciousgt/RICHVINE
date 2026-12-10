@@ -332,6 +332,10 @@ window.RichVineFirebase = {
       }
     }
 
+    if (localDb.config && localDb.config._pendingConfigUpload === true) {
+      await this.saveSchoolConfig(localDb.config);
+    }
+
     if (changed && window.RichVineDB) {
       window.RichVineDB.save(localDb);
     }
@@ -1110,15 +1114,82 @@ window.RichVineFirebase = {
     }
   },
 
+  _sanitizeSchoolConfigForCloud(config) {
+    const clean = this._sanitize(config || {});
+    delete clean._pendingConfigUpload;
+    delete clean._configEditedAt;
+    clean.currentSession = String(clean.currentSession || "2026/2027").trim().slice(0, 35) || "2026/2027";
+    clean.currentTerm = String(clean.currentTerm || "1st Term").trim().slice(0, 35) || "1st Term";
+    const strLimits = {
+      schoolName: 150,
+      motto: 150,
+      address: 300,
+      contactEmail: 120,
+      phone: 40,
+      adminContact: 40,
+      currency: 10
+    };
+    for (const [f, maxLen] of Object.entries(strLimits)) {
+      if (f in clean) clean[f] = String(clean[f] ?? "").slice(0, maxLen);
+    }
+    if ("bankDetails" in clean && clean.bankDetails && typeof clean.bankDetails === "object") {
+      clean.bankDetails = {
+        name: String(clean.bankDetails.name ?? "").slice(0, 100),
+        accountName: String(clean.bankDetails.accountName ?? "").slice(0, 150),
+        accountNumber: String(clean.bankDetails.accountNumber ?? "").slice(0, 40)
+      };
+    } else if ("bankDetails" in clean) {
+      delete clean.bankDetails;
+    }
+    if ("externalExamConfig" in clean && clean.externalExamConfig && typeof clean.externalExamConfig === "object") {
+      const safeItems = {};
+      if (clean.externalExamConfig.items && typeof clean.externalExamConfig.items === "object") {
+        Object.entries(clean.externalExamConfig.items).slice(0, 50).forEach(([k, v]) => {
+          if (v && typeof v === "object") {
+            safeItems[String(k).slice(0, 50)] = {
+              enabled: v.enabled !== false,
+              amount: Number.isFinite(Number(v.amount)) ? Math.min(100000000, Math.max(0, Number(v.amount))) : 0,
+              label: String(v.label ?? "").slice(0, 120),
+              forClass: String(v.forClass ?? "").slice(0, 40)
+            };
+          }
+        });
+      }
+      clean.externalExamConfig = {
+        enabled: clean.externalExamConfig.enabled !== false,
+        items: safeItems
+      };
+    } else if ("externalExamConfig" in clean) {
+      delete clean.externalExamConfig;
+    }
+    clean.updatedAt = typeof clean.updatedAt === "string" && clean.updatedAt.length <= 50
+      ? clean.updatedAt
+      : new Date().toISOString();
+    return clean;
+  },
+
   async saveSchoolConfig(config) {
-    if (!db || !config) return;
+    if (!db || !config) return { ok: false };
     try {
-      const clean = this._sanitize(config);
-      clean.updatedAt = new Date().toISOString();
+      const clean = this._sanitizeSchoolConfigForCloud(config);
       await setDoc(doc(db, "schoolConfig", "current"), clean, { merge: true });
+      const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
+      if (localDb && localDb.config) {
+        delete localDb.config._pendingConfigUpload;
+        delete localDb.config._configEditedAt;
+        window.RichVineDB.save(localDb);
+      }
       this._setSyncStatus("synced", "Cloud Synced");
+      return { ok: true };
     } catch (e) {
-      console.warn("[Firebase] saveSchoolConfig failed:", e.message);
+      console.error("[Firebase v45] saveSchoolConfig failed:", e?.code, e?.message);
+      const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
+      if (localDb && localDb.config) {
+        localDb.config._pendingConfigUpload = true;
+        window.RichVineDB.save(localDb);
+      }
+      this._setSyncStatus("error", "Sync Pending");
+      return { ok: false, error: e?.message, code: e?.code };
     }
   },
 
@@ -1128,6 +1199,10 @@ window.RichVineFirebase = {
       const snap = await getDoc(doc(db, "schoolConfig", "current"));
       if (snap.exists() && window.RichVineDB) {
         const localDb = window.RichVineDB.get();
+        if (localDb.config && localDb.config._pendingConfigUpload === true) {
+          await this.saveSchoolConfig(localDb.config);
+          return;
+        }
         const cloudCfg = snap.data() || {};
         localDb.config = Object.assign({}, localDb.config || {}, cloudCfg);
         if (!cloudCfg._bece2026RatesV2Migrated) {
@@ -1446,6 +1521,12 @@ window.RichVineFirebase = {
     onSnapshot(doc(db, "schoolConfig", "current"), snap => {
       if (snap.exists() && window.RichVineDB) {
         const localDb = window.RichVineDB.get();
+        if (localDb.config && localDb.config._pendingConfigUpload === true) {
+          if (!snap.metadata?.hasPendingWrites) {
+            this.saveSchoolConfig(localDb.config);
+          }
+          return;
+        }
         const cloudCfg = snap.data() || {};
         localDb.config = Object.assign({}, localDb.config || {}, cloudCfg);
         if (!cloudCfg._bece2026RatesV2Migrated) {

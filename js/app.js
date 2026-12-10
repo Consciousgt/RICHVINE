@@ -1011,6 +1011,9 @@ const RichVineApp = (() => {
 
   // ── NEXT TERM FEES NOTICE & WORKSHEET CONTROLLER ──────────────────────────
   function onFeeNoticeTargetChange() {
+    if (document.querySelectorAll('.fn-exam-cfg-chk').length) {
+      saveExternalExamConfig(true, { skipRender: true });
+    }
     var target = document.getElementById('fn-target-scope')?.value || 'class';
     var classGroup = document.getElementById('fn-class-group');
     var studentGroup = document.getElementById('fn-student-group');
@@ -1297,7 +1300,7 @@ const RichVineApp = (() => {
           '</label>' +
           '<div style="display:flex;align-items:center;gap:3px">' +
             '<span style="font-size:11px;color:#64748b;font-weight:700">\u20a6</span>' +
-            '<input type="number" class="fn-exam-cfg-amt" data-exam-id="' + it.id + '" value="' + (it.amount || 0) + '" min="0" step="any" style="width:92px;padding:3px 6px;font-size:11.5px;font-weight:700;border:1px solid #cbd5e1;border-radius:4px;text-align:right">' +
+            '<input type="number" class="fn-exam-cfg-amt" data-exam-id="' + it.id + '" value="' + (it.amount || 0) + '" min="0" step="any" style="width:92px;padding:3px 6px;font-size:11.5px;font-weight:700;border:1px solid #cbd5e1;border-radius:4px;text-align:right" onchange="RichVineApp.saveExternalExamConfig(true)">' +
           '</div>' +
         '</div>';
       }).join('');
@@ -1308,12 +1311,14 @@ const RichVineApp = (() => {
     }).join('');
   }
 
-  function saveExternalExamConfig(silent) {
+  function saveExternalExamConfig(silent, opts) {
+    var chks = document.querySelectorAll('.fn-exam-cfg-chk');
+    if (!chks.length) return;
     var masterChk = document.getElementById('fn-include-unpaid-exams');
     var enabled = masterChk ? masterChk.checked : true;
     var existing = RichVineDB.getConfig()?.externalExamConfig || { items: {} };
     var items = Object.assign({}, existing.items || {});
-    document.querySelectorAll('.fn-exam-cfg-chk').forEach(function(chk) {
+    chks.forEach(function(chk) {
       var id = chk.getAttribute('data-exam-id');
       var cls = chk.getAttribute('data-exam-class');
       var label = chk.getAttribute('data-exam-label');
@@ -1324,7 +1329,7 @@ const RichVineApp = (() => {
       }
     });
     RichVineDB.updateConfig({ externalExamConfig: { enabled: enabled, items: items } });
-    renderFeeNoticeRoster();
+    if (!(opts && opts.skipRender)) renderFeeNoticeRoster();
     if (!silent) showToast('Saved external exam billing rates.', 'success');
   }
 
@@ -1538,6 +1543,9 @@ const RichVineApp = (() => {
       if (sid && inp.value !== '') unsavedFeeMap[sid] = Number(inp.value);
     });
 
+    if (document.querySelectorAll('.fn-exam-cfg-chk').length) {
+      saveExternalExamConfig(true, { skipRender: true });
+    }
     var target = document.getElementById('fn-target-scope')?.value || 'class';
     var sectionFilter = document.getElementById('fn-section-filter')?.value || 'All';
     var classFilter = document.getElementById('fn-class-filter')?.value || 'All';
@@ -1703,6 +1711,9 @@ const RichVineApp = (() => {
   function printSingleStudentBill(studentId) {
     var student = RichVineDB.getStudentById(studentId);
     if (!student) return showAlert('Learner not found.', 'error');
+    if (document.querySelectorAll('.fn-exam-cfg-chk').length) {
+      saveExternalExamConfig(true, { skipRender: true });
+    }
 
     var dbCfg = RichVineDB.getConfig();
     var nextTerm = (document.getElementById('fn-next-term')?.value || '2nd Term').trim();
@@ -1766,6 +1777,9 @@ const RichVineApp = (() => {
   }
 
   function generateFeeNotices() {
+    if (document.querySelectorAll('.fn-exam-cfg-chk').length) {
+      saveExternalExamConfig(true, { skipRender: true });
+    }
     var target = document.getElementById('fn-target-scope')?.value || 'class';
     var classFilter = document.getElementById('fn-class-filter')?.value || 'All';
     var sectionFilter = document.getElementById('fn-section-filter')?.value || 'All';
