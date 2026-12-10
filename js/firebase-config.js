@@ -87,7 +87,7 @@ window.RichVineFirebase = {
     delete clean._cloudSynced;
     delete clean._localEditedAt;
 
-    clean.id = String(clean.id || "").trim().slice(0, 50);
+    clean.id = String(student?.id ?? clean.id ?? "");
     let regNo = String(clean.regNo || clean.id || "RVC-STU").trim().slice(0, 50);
     if (regNo.length < 3) regNo = regNo.padEnd(3, "0");
     clean.regNo = regNo;
@@ -623,7 +623,7 @@ window.RichVineFirebase = {
       console.log("[Firebase] Student synced to cloud:", student.id);
       return { ok: true };
     } catch (e) {
-      console.warn("[Firebase] saveStudent failed:", e.message);
+      console.error("[Firebase] saveStudent failed:", e?.code, e?.message, { id: student?.id });
       const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
       const target = localDb?.students?.find(s => s.id === student?.id);
       if (target) {
@@ -636,7 +636,7 @@ window.RichVineFirebase = {
         const isRuleErr = e?.code === "permission-denied" || /permission/i.test(msg);
         window.RichVineApp.showToast(
           isRuleErr
-            ? `⚠️ Saved locally ONLY: Firebase rejected the cloud write (${e?.code || "permission-denied"}). Publish firestore.rules v7 in Firebase Console for richvine-4696c.`
+            ? `⚠️ Saved locally ONLY: Firebase rejected the cloud write (${e?.code || "permission-denied"}). Publish latest firestore.rules v8 in Firebase Console for richvine-4696c.`
             : `⚠️ Cloud sync pending for ${student?.firstName || "learner"}: ${msg || "Check internet connection"}`,
           "warning",
           7000

@@ -1,10 +1,22 @@
 rules_version = '2';
 
 // ===============================================================
-// RichVine College - Cloud Firestore Security Rules v7
+// RichVine College - Cloud Firestore Security Rules v8
 // Firebase Project: richvine-4696c
 // Academic Session: 2026/2027
 // Last Updated: 2026-12-10
+// Changelog v8:
+//   - Hardened `isStudentUpdateValid(studentId)` (and update rules on
+//     `staff`, `salaries`, `staffLoans`, `deletedRecords`, `tutorialStudents`,
+//     `tutorialPayments`, `sessionSnapshots`) via `idUnchangedOnUpdate()` so
+//     legacy Firestore documents missing an embedded `id` field do not trigger
+//     a CEL undefined-property `permission-denied` error on update/merge.
+//   - Guarded `gender`, `status`, and `section` in `isValidStudent(studentId)`
+//     (plus `bankDetails` subfields in `isValidSchoolConfig(docId)`) against
+//     explicit `null` values in existing/merged documents.
+//   - Replaced `map.keys().size()` with canonical `map.size()` in
+//     `isValidStudent(studentId)` (`externalExamOverrides`) and
+//     `isValidSchoolConfig(docId)` (`externalExamConfig` & `.items`).
 // Changelog v7:
 //   - Added optional `externalExamOverrides` map validation (<= 30 keys) to
 //     `isValidStudent(studentId)` for per-learner external exam fee discounts
@@ -128,6 +140,10 @@ service cloud.firestore {
          request.resource.data[field].size() <= maxSize);
     }
 
+    function idUnchangedOnUpdate() {
+      return !('id' in resource.data) || request.resource.data.id == resource.data.id;
+    }
+
     // ===============================================================
     // Collection Validators
     // ===============================================================
@@ -141,7 +157,7 @@ service cloud.firestore {
         validStringLength('regNo', 3, 50) &&
         validStringLength('firstName', 1, 60) &&
         validStringLength('lastName', 1, 60) &&
-        (!('gender' in data) || data.gender in ['Male', 'Female', 'Other']) &&
+        (!('gender' in data) || data.gender == null || data.gender in ['Male', 'Female', 'Other']) &&
         validOptionalString('dob', 0, 30) &&
         validStringLength('currentClass', 1, 50) &&
         validOptionalString('parentName', 0, 100) &&
@@ -149,11 +165,11 @@ service cloud.firestore {
         validOptionalString('parentEmail', 0, 100) &&
         validOptionalString('address', 0, 250) &&
         validStringLength('enrolledDate', 8, 30) &&
-        (!('status' in data) || data.status in ['Active', 'Graduated', 'Withdrawn', 'Suspended', 'Inactive']) &&
+        (!('status' in data) || data.status == null || data.status in ['Active', 'Graduated', 'Withdrawn', 'Suspended', 'Inactive']) &&
         validOptionalNumber('arrears', 0, 100000000) &&
         validOptionalNumber('openingArrears', 0, 100000000) &&
         validOptionalNumber('termFee', 0, 100000000) &&
-        (!('section' in data) || data.section in ['primary', 'junior', 'senior']) &&
+        (!('section' in data) || data.section == null || data.section in ['primary', 'junior', 'senior']) &&
         validOptionalString('clearanceStatus', 0, 50) &&
         validOptionalString('clearanceDate', 0, 50) &&
         validOptionalString('examPassId', 0, 50) &&
@@ -167,7 +183,7 @@ service cloud.firestore {
         validOptionalList('currentTermUniqueItems', 50) &&
         validOptionalNumber('nextTermFee', 0, 100000000) &&
         validOptionalList('nextTermUniqueItems', 50) &&
-        (!('externalExamOverrides' in data) || data.externalExamOverrides == null || (data.externalExamOverrides is map && data.externalExamOverrides.keys().size() <= 30)) &&
+        (!('externalExamOverrides' in data) || data.externalExamOverrides == null || (data.externalExamOverrides is map && data.externalExamOverrides.size() <= 30)) &&
         validOptionalString('graduatedSession', 0, 35) &&
         validOptionalString('graduatedTerm', 0, 35) &&
         validOptionalString('graduatedClass', 0, 50) &&
@@ -180,7 +196,7 @@ service cloud.firestore {
 
     function isStudentUpdateValid(studentId) {
       return isValidStudent(studentId) &&
-        request.resource.data.id == resource.data.id;
+        idUnchangedOnUpdate();
     }
 
     // 2. PAYMENTS
@@ -542,17 +558,17 @@ service cloud.firestore {
         (!('bankDetails' in data) || data.bankDetails == null || (
           data.bankDetails is map &&
           data.bankDetails.keys().hasOnly(['name', 'accountName', 'accountNumber']) &&
-          (!('name' in data.bankDetails) || (data.bankDetails.name is string && data.bankDetails.name.size() <= 100)) &&
-          (!('accountName' in data.bankDetails) || (data.bankDetails.accountName is string && data.bankDetails.accountName.size() <= 150)) &&
-          (!('accountNumber' in data.bankDetails) || (data.bankDetails.accountNumber is string && data.bankDetails.accountNumber.size() <= 40))
+          (!('name' in data.bankDetails) || data.bankDetails.name == null || (data.bankDetails.name is string && data.bankDetails.name.size() <= 100)) &&
+          (!('accountName' in data.bankDetails) || data.bankDetails.accountName == null || (data.bankDetails.accountName is string && data.bankDetails.accountName.size() <= 150)) &&
+          (!('accountNumber' in data.bankDetails) || data.bankDetails.accountNumber == null || (data.bankDetails.accountNumber is string && data.bankDetails.accountNumber.size() <= 40))
         )) &&
         (!('externalExamConfig' in data) || data.externalExamConfig == null || (
           data.externalExamConfig is map &&
-          data.externalExamConfig.keys().size() <= 20 &&
+          data.externalExamConfig.size() <= 20 &&
           (!('enabled' in data.externalExamConfig) || data.externalExamConfig.enabled == null || data.externalExamConfig.enabled is bool) &&
           (!('items' in data.externalExamConfig) || data.externalExamConfig.items == null || (
             data.externalExamConfig.items is map &&
-            data.externalExamConfig.items.keys().size() <= 50
+            data.externalExamConfig.items.size() <= 50
           ))
         )) &&
         validOptionalString('updatedAt', 0, 50);
@@ -630,7 +646,7 @@ service cloud.firestore {
     match /staff/{staffId} {
       allow read: if canReadData();
       allow create: if canWriteData() && isValidStaff(staffId);
-      allow update: if canWriteData() && isValidStaff(staffId) && request.resource.data.id == resource.data.id;
+      allow update: if canWriteData() && isValidStaff(staffId) && idUnchangedOnUpdate();
       allow delete: if canWriteData();
     }
 
@@ -638,7 +654,7 @@ service cloud.firestore {
     match /salaries/{salaryId} {
       allow read: if canReadData();
       allow create: if canWriteData() && isValidSalary(salaryId);
-      allow update: if canWriteData() && isValidSalary(salaryId) && request.resource.data.id == resource.data.id;
+      allow update: if canWriteData() && isValidSalary(salaryId) && idUnchangedOnUpdate();
       allow delete: if canWriteData();
     }
 
@@ -646,7 +662,7 @@ service cloud.firestore {
     match /staffLoans/{loanId} {
       allow read: if canReadData();
       allow create: if canWriteData() && isValidStaffLoan(loanId);
-      allow update: if canWriteData() && isValidStaffLoan(loanId) && request.resource.data.id == resource.data.id;
+      allow update: if canWriteData() && isValidStaffLoan(loanId) && idUnchangedOnUpdate();
       allow delete: if canWriteData();
     }
 
@@ -655,7 +671,7 @@ service cloud.firestore {
     match /deletedRecords/{recordId} {
       allow read: if canReadData();
       allow create: if canWriteData() && isValidDeletedRecord(recordId);
-      allow update: if canWriteData() && isValidDeletedRecord(recordId) && request.resource.data.id == resource.data.id;
+      allow update: if canWriteData() && isValidDeletedRecord(recordId) && idUnchangedOnUpdate();
       allow delete: if canWriteData();
     }
 
@@ -663,7 +679,7 @@ service cloud.firestore {
     match /tutorialStudents/{studentId} {
       allow read: if canReadData();
       allow create: if canWriteData() && isValidTutorialStudent(studentId);
-      allow update: if canWriteData() && isValidTutorialStudent(studentId) && request.resource.data.id == resource.data.id;
+      allow update: if canWriteData() && isValidTutorialStudent(studentId) && idUnchangedOnUpdate();
       allow delete: if canWriteData();
     }
 
@@ -671,7 +687,7 @@ service cloud.firestore {
     match /tutorialPayments/{paymentId} {
       allow read: if canReadData();
       allow create: if canWriteData() && isValidTutorialPayment(paymentId);
-      allow update: if canWriteData() && isValidTutorialPayment(paymentId) && request.resource.data.id == resource.data.id;
+      allow update: if canWriteData() && isValidTutorialPayment(paymentId) && idUnchangedOnUpdate();
       allow delete: if canWriteData();
     }
 
@@ -679,7 +695,7 @@ service cloud.firestore {
     match /sessionSnapshots/{snapId} {
       allow read: if canReadData();
       allow create: if canWriteData() && isValidSessionSnapshot(snapId);
-      allow update: if canWriteData() && isValidSessionSnapshot(snapId) && request.resource.data.id == resource.data.id;
+      allow update: if canWriteData() && isValidSessionSnapshot(snapId) && idUnchangedOnUpdate();
       allow delete: if canWriteData();
     }
 
