@@ -313,7 +313,7 @@ class RichVineDB {
       }
       if (!data.config.externalExamConfig || !data.config.externalExamConfig.items) {
         data.config.externalExamConfig = JSON.parse(JSON.stringify(DEFAULT_DATA.config.externalExamConfig));
-        data.config._bece2026RatesV2Migrated = true;
+        data.config._bece2026RatesV3Migrated = true;
         needsSave = true;
       } else if (this.applyDefaultConfigMigrations(data)) {
         needsSave = true;
@@ -367,7 +367,7 @@ class RichVineDB {
 
   static applyDefaultConfigMigrations(dbObj) {
     if (!dbObj || !dbObj.config) return false;
-    if (dbObj.config._bece2026RatesV2Migrated) return false;
+    if (dbObj.config._bece2026RatesV3Migrated) return false;
     const items = dbObj.config.externalExamConfig && dbObj.config.externalExamConfig.items;
     let changed = false;
     if (items) {
@@ -380,8 +380,8 @@ class RichVineDB {
         changed = true;
       }
     }
-    dbObj.config._bece2026RatesV2Migrated = true;
-    dbObj._bece2026RatesV2Migrated = true;
+    dbObj.config._bece2026RatesV3Migrated = true;
+    dbObj._bece2026RatesV3Migrated = true;
     return true;
   }
 

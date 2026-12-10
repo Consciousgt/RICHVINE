@@ -1172,7 +1172,17 @@ window.RichVineFirebase = {
     if (!db || !config) return { ok: false };
     try {
       const clean = this._sanitizeSchoolConfigForCloud(config);
-      await setDoc(doc(db, "schoolConfig", "current"), clean, { merge: true });
+      const ref = doc(db, "schoolConfig", "current");
+      try {
+        await setDoc(ref, clean, { merge: true });
+      } catch (mergeErr) {
+        const mMsg = String(mergeErr?.message || "");
+        if (mergeErr?.code === "permission-denied" || /permission/i.test(mMsg)) {
+          await setDoc(ref, clean);
+        } else {
+          throw mergeErr;
+        }
+      }
       const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
       if (localDb && localDb.config) {
         delete localDb.config._pendingConfigUpload;
@@ -1182,7 +1192,7 @@ window.RichVineFirebase = {
       this._setSyncStatus("synced", "Cloud Synced");
       return { ok: true };
     } catch (e) {
-      console.error("[Firebase v45] saveSchoolConfig failed:", e?.code, e?.message);
+      console.error("[Firebase v46] saveSchoolConfig failed:", e?.code, e?.message);
       const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
       if (localDb && localDb.config) {
         localDb.config._pendingConfigUpload = true;
@@ -1205,14 +1215,14 @@ window.RichVineFirebase = {
         }
         const cloudCfg = snap.data() || {};
         localDb.config = Object.assign({}, localDb.config || {}, cloudCfg);
-        if (!cloudCfg._bece2026RatesV2Migrated) {
-          delete localDb.config._bece2026RatesV2Migrated;
+        if (!cloudCfg._bece2026RatesV3Migrated) {
+          delete localDb.config._bece2026RatesV3Migrated;
         }
         const migrated = window.RichVineDB.applyDefaultConfigMigrations
           ? window.RichVineDB.applyDefaultConfigMigrations(localDb)
           : false;
         window.RichVineDB.save(localDb);
-        if (migrated || !cloudCfg._bece2026RatesV2Migrated) this.saveSchoolConfig(localDb.config);
+        if (migrated || !cloudCfg._bece2026RatesV3Migrated) this.saveSchoolConfig(localDb.config);
       }
     } catch (e) {
       console.warn("[Firebase] syncSchoolConfigOnly note:", e.message);
@@ -1529,14 +1539,14 @@ window.RichVineFirebase = {
         }
         const cloudCfg = snap.data() || {};
         localDb.config = Object.assign({}, localDb.config || {}, cloudCfg);
-        if (!cloudCfg._bece2026RatesV2Migrated) {
-          delete localDb.config._bece2026RatesV2Migrated;
+        if (!cloudCfg._bece2026RatesV3Migrated) {
+          delete localDb.config._bece2026RatesV3Migrated;
         }
         const migrated = window.RichVineDB.applyDefaultConfigMigrations
           ? window.RichVineDB.applyDefaultConfigMigrations(localDb)
           : false;
         window.RichVineDB.save(localDb);
-        if (!cloudCfg._bece2026RatesV2Migrated && migrated && !snap.metadata?.hasPendingWrites) {
+        if (!cloudCfg._bece2026RatesV3Migrated && migrated && !snap.metadata?.hasPendingWrites) {
           this.saveSchoolConfig(localDb.config);
         }
         if (window.RichVineApp && window.RichVineApp.refreshCurrentTab) {
