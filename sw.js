@@ -2,7 +2,7 @@
  * RichVine College — BursarIQ Service Worker
  * Offline-first app shell caching for Desktop, Tablet, iOS & Android PWAs
  */
-const CACHE_NAME = 'richvine-pwa-v4-20261210';
+const CACHE_NAME = 'richvine-pwa-v5-20261210';
 const OFFLINE_URL = './index.html';
 
 const PRE_CACHE = [
@@ -53,8 +53,11 @@ self.addEventListener('fetch', event => {
 
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
+  const isCodeOrDoc = request.mode === 'navigate' || /\.(html|js|css|json)$/i.test(url.pathname);
+  const fetchTarget = isCodeOrDoc ? new Request(request.url, { cache: 'no-cache' }) : request;
+
   event.respondWith(
-    fetch(request)
+    fetch(fetchTarget)
       .then(response => {
         if (response && response.ok) {
           const clone = response.clone();
