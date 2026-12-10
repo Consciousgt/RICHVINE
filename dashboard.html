@@ -4760,11 +4760,11 @@
 <div id="toast" class="toast"></div>
 
 <!-- ═══════════════ SCRIPTS ═══════════════ -->
-<script src="js/data.js?v=20261210_v35_exam_partial_paid"></script>
-<script src="js/auth.js?v=20261210_v35_exam_partial_paid"></script>
-<script src="js/reports.js?v=20261210_v35_exam_partial_paid"></script>
-<script src="js/app.js?v=20261210_v35_exam_partial_paid"></script>
-<script type="module" src="js/firebase-config.js?v=20261210_v35_exam_partial_paid"></script>
+<script src="js/data.js?v=20261210_v36_student_cloud_sync"></script>
+<script src="js/auth.js?v=20261210_v36_student_cloud_sync"></script>
+<script src="js/reports.js?v=20261210_v36_student_cloud_sync"></script>
+<script src="js/app.js?v=20261210_v36_student_cloud_sync"></script>
+<script type="module" src="js/firebase-config.js?v=20261210_v36_student_cloud_sync"></script>
 <script type="module">
   window.addEventListener("DOMContentLoaded", () => {
     // ── Firebase init & Realtime Listeners ──────────────────────────────
@@ -4800,15 +4800,23 @@
       }
     }, 30 * 60 * 1000);
 
-    // ── Instant re-sync on network reconnect ─────────────────────────────
+    // ── Instant re-sync on network reconnect or app foreground ─────────────
     window.addEventListener("online", () => {
       if (window.RichVineFirebase && window.RichVineFirebase.syncWithCloud) {
-        window.RichVineFirebase.syncWithCloud();
+        window.RichVineFirebase.syncWithCloud(false);
         if (window.RichVineApp) window.RichVineApp.refreshCurrentTab();
       }
       // Update cloud badge
       const badge = document.getElementById("cloud-sync-badge");
       if (badge) badge.title = "Reconnected — synced";
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && navigator.onLine !== false && window.RichVineFirebase) {
+        if (typeof window.RichVineFirebase._flushPendingOfflineChanges === "function") {
+          window.RichVineFirebase._flushPendingOfflineChanges().catch(() => {});
+        }
+      }
     });
 
     // ── Show offline indicator ───────────────────────────────────────────

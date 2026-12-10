@@ -2,7 +2,7 @@
  * RichVine College — BursarIQ Service Worker
  * Offline-first app shell caching for Desktop, Tablet, iOS & Android PWAs
  */
-const CACHE_NAME = 'richvine-pwa-v3-20261209';
+const CACHE_NAME = 'richvine-pwa-v4-20261210';
 const OFFLINE_URL = './index.html';
 
 const PRE_CACHE = [

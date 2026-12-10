@@ -1048,7 +1048,10 @@ class RichVineDB {
     delete student.initialPaymentDate;
     student.enrolledDate = student.enrolledDate || new Date().toISOString().split("T")[0];
 
+    const createdMs = Date.now();
     student._pendingUpload = true;
+    student._localEditedAt = createdMs;
+    student.updatedAt = new Date(createdMs).toISOString();
     db.students.unshift(student);
 
     const log = this._buildLog("STUDENT_ENROLLED",
@@ -1107,12 +1110,17 @@ class RichVineDB {
       db.students[idx].gender = "Male";
     }
     if (fields.hasOwnProperty("arrears") || fields.hasOwnProperty("openingArrears")) {
-      const arrVal = Number(fields.openingArrears !== undefined ? fields.openingArrears : fields.arrears) || 0;
+      const arrVal = Math.min(100000000, Math.max(0, Number(fields.openingArrears !== undefined ? fields.openingArrears : fields.arrears) || 0));
       db.students[idx].openingArrears = arrVal;
       db.students[idx].arrears = arrVal;
     }
     if (fields.hasOwnProperty("termFee")) {
-      db.students[idx].termFee = Number(fields.termFee) || 0;
+      db.students[idx].termFee = Math.min(100000000, Math.max(0, Number(fields.termFee) || 0));
+    }
+    if (fields.hasOwnProperty("nextTermFee")) {
+      db.students[idx].nextTermFee = (fields.nextTermFee === null || fields.nextTermFee === "")
+        ? null
+        : Math.min(100000000, Math.max(0, Number(fields.nextTermFee) || 0));
     }
     const nowMs = Date.now();
     db.students[idx]._pendingUpload = true;
@@ -1217,7 +1225,10 @@ class RichVineDB {
       student.withdrawnSession = db.config?.currentSession || "2026/2027";
       student.withdrawnTerm = db.config?.currentTerm || "1st Term";
     }
+    const statusMs = Date.now();
     student._pendingUpload = true;
+    student._localEditedAt = statusMs;
+    student.updatedAt = new Date(statusMs).toISOString();
 
     const bal = this.getStudentBalance(id);
     const debtNote = bal && bal.totalOutstanding > 0 ? ` (Outstanding balance preserved: ₦${bal.totalOutstanding.toLocaleString(undefined, { minimumFractionDigits: 2 })})` : "";
@@ -1482,6 +1493,8 @@ class RichVineDB {
       student.billingTerm = targetTerm;
       student.billingStartedAt = now;
       student._pendingUpload = true;
+      student._localEditedAt = now;
+      student.updatedAt = new Date(now).toISOString();
     });
 
     if (!Array.isArray(db.sessionSnapshots)) db.sessionSnapshots = [];

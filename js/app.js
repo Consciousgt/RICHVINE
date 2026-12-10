@@ -4426,8 +4426,13 @@ const RichVineApp = (() => {
   async function manualCloudSync() {
     if (window.RichVineFirebase && window.RichVineFirebase.syncWithCloud) {
       showToast("Syncing with cloud...", "warning");
-      await window.RichVineFirebase.syncWithCloud();
-      showToast("✓ Cloud Synced! All records up to date across all devices.", "success");
+      const res = await window.RichVineFirebase.syncWithCloud(true, { userInitiated: true });
+      refreshCurrentTab();
+      if (res && res.synced === false && !res.inProgress) {
+        showToast(`⚠️ Cloud sync note: ${res.error || "Check internet connection or Firestore rules"}`, "warning", 5000);
+      } else {
+        showToast("✓ Cloud Synced! All records up to date across all devices.", "success");
+      }
     } else {
       showToast("Cloud connection in progress. Please check internet connection.", "warning");
     }
