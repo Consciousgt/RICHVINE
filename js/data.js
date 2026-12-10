@@ -274,13 +274,10 @@ class RichVineDB {
         });
       }
 
-      if (needsSave) {
-        localStorage.setItem(this.KEY, JSON.stringify(data));
-      }
-
       // Clean up legacy deleted trackers so old delete lists never poison sync
       if (data._deleted) {
         delete data._deleted;
+        needsSave = true;
       }
       if (!data._pendingDeletes) data._pendingDeletes = [];
 
@@ -316,10 +313,14 @@ class RichVineDB {
       }
       if (!data.config.externalExamConfig || !data.config.externalExamConfig.items) {
         data.config.externalExamConfig = JSON.parse(JSON.stringify(DEFAULT_DATA.config.externalExamConfig));
-        data._bece2026RatesV2Migrated = true;
+        data.config._bece2026RatesV2Migrated = true;
         needsSave = true;
       } else if (this.applyDefaultConfigMigrations(data)) {
         needsSave = true;
+      }
+
+      if (needsSave) {
+        try { localStorage.setItem(this.KEY, JSON.stringify(data)); } catch (_) {}
       }
 
       this._cache = data;
@@ -365,7 +366,8 @@ class RichVineDB {
   }
 
   static applyDefaultConfigMigrations(dbObj) {
-    if (!dbObj || !dbObj.config || dbObj._bece2026RatesV2Migrated) return false;
+    if (!dbObj || !dbObj.config) return false;
+    if (dbObj.config._bece2026RatesV2Migrated) return false;
     const items = dbObj.config.externalExamConfig && dbObj.config.externalExamConfig.items;
     let changed = false;
     if (items) {
@@ -378,8 +380,9 @@ class RichVineDB {
         changed = true;
       }
     }
+    dbObj.config._bece2026RatesV2Migrated = true;
     dbObj._bece2026RatesV2Migrated = true;
-    return changed;
+    return true;
   }
 
   static clearAllData() {
@@ -482,8 +485,8 @@ class RichVineDB {
     const cfg = configOverride || db.config?.externalExamConfig || DEFAULT_DATA.config.externalExamConfig;
     const cfgItems = (cfg && cfg.items) ? cfg.items : {};
 
-    const isPrimary6 = /primary\s*6|basic\s*6/i.test(className || "");
-    const isJSS3 = /\bjss\s*3/i.test(className || "");
+    const isPrimary6 = /\b(?:primary|pri|basic)\s*6/i.test(className || "");
+    const isJSS3 = /\b(?:jss|js)\s*3/i.test(className || "");
     const isSS3 = /\b(?:sss|ss)\s*3/i.test(className || "");
 
     const cats = (db.feeCategories || DEFAULT_DATA.feeCategories).filter(c => c && c.isExternalExam);
