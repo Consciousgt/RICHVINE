@@ -1398,8 +1398,8 @@ const RichVineApp = (() => {
           '<div style="font-size:12.5px;font-weight:700;color:#0f172a">' + _escapeAttr(item.name) + '</div>' +
           '<div style="font-size:11px;color:#64748b;margin-top:2px">' +
             'Class Default: <b>\u20a6' + formatAmount(defAmt, true) + '</b> &bull; Paid: <b style="color:#059669">\u20a6' + formatAmount(paid, true) + '</b>' +
-            ' &bull; <span class="sef-rem-badge" style="font-weight:700;color:' + (rem > 0 ? '#b91c1c' : '#15803d') + '">' +
-              (rem > 0 ? ('Due: \u20a6' + formatAmount(rem, true)) : 'Cleared') +
+            ' &bull; <span class="sef-rem-badge" style="font-weight:700;color:' + (curAmt === 0 && paid === 0 ? '#0f766e' : (rem === 0 ? '#15803d' : (paid > 0 ? '#b45309' : '#b91c1c'))) + '">' +
+              (curAmt === 0 && paid === 0 ? 'WAIVED' : (rem === 0 ? '\u2713 PAID IN FULL' : (paid > 0 ? ('PART PAID &bull; Bal Due: \u20a6' + formatAmount(rem, true)) : ('UNPAID &bull; Due: \u20a6' + formatAmount(rem, true))))) +
             '</span>' +
           '</div>' +
         '</div>' +
@@ -1427,8 +1427,10 @@ const RichVineApp = (() => {
     var rem = Math.max(0, Math.round((val - paid) * 100) / 100);
     var badge = row.querySelector('.sef-rem-badge');
     if (badge) {
-      badge.style.color = rem > 0 ? '#b91c1c' : '#15803d';
-      badge.textContent = rem > 0 ? ('Due: \u20a6' + formatAmount(rem, true)) : 'Cleared';
+      badge.style.color = val === 0 && paid === 0 ? '#0f766e' : (rem === 0 ? '#15803d' : (paid > 0 ? '#b45309' : '#b91c1c'));
+      badge.textContent = val === 0 && paid === 0
+        ? 'WAIVED'
+        : (rem === 0 ? '\u2713 PAID IN FULL' : (paid > 0 ? ('PART PAID • Bal Due: \u20a6' + formatAmount(rem, true)) : ('UNPAID • Due: \u20a6' + formatAmount(rem, true))));
     }
     _updateStudentExamModalSummary();
   }
@@ -1584,12 +1586,20 @@ const RichVineApp = (() => {
 
       var includeExamsEl = document.getElementById('fn-include-unpaid-exams');
       var includeExams = includeExamsEl ? includeExamsEl.checked : (RichVineDB.getConfig()?.externalExamConfig?.enabled !== false);
-      var unpaidExams = (includeExams && RichVineDB.getStudentUnpaidExternalExams)
-        ? RichVineDB.getStudentUnpaidExternalExams(s)
+      var examStatuses = (includeExams && RichVineDB.getStudentExternalExamStatuses)
+        ? RichVineDB.getStudentExternalExamStatuses(s)
         : [];
-      var examsTotal = unpaidExams.reduce(function(sum, it) { return sum + (Number(it.amount) || 0); }, 0);
+      var unpaidExams = examStatuses.filter(function(it) { return (Number(it.balance) || 0) > 0; });
+      var paidOrWaivedCount = examStatuses.filter(function(it) { return it.status === 'paid' || it.status === 'waived'; }).length;
+      var partialCount = examStatuses.filter(function(it) { return it.status === 'partial'; }).length;
+      var examsTotal = unpaidExams.reduce(function(sum, it) { return sum + (Number(it.balance !== undefined ? it.balance : it.amount) || 0); }, 0);
       var isExamClass = /\b(?:primary\s*6|basic\s*6|jss\s*3|sss\s*3|ss\s*3)/i.test(s.currentClass || s.class || '');
-      var examNamesPreview = unpaidExams.map(function(it) { return it.name + ' (\u20a6' + formatAmount(it.amount, false) + ')'; }).join(', ');
+      var examNamesPreview = examStatuses.map(function(it) {
+        if (it.status === 'paid') return '\u2713 ' + it.rawName + ' (PAID)';
+        if (it.status === 'waived') return '\u2713 ' + it.rawName + ' (Waived)';
+        if (it.status === 'partial') return it.rawName + ' (Paid \u20a6' + formatAmount(it.paidAmount, false) + ', Bal \u20a6' + formatAmount(it.balance, false) + ')';
+        return it.name + ' (\u20a6' + formatAmount(it.balance, false) + ')';
+      }).join(', ');
 
       var arrears = 0;
       if (typeof RichVineDB !== 'undefined' && typeof RichVineDB.getStudentBalance === 'function') {
@@ -1601,19 +1611,24 @@ const RichVineApp = (() => {
 
       var totalRow = nextFee + additionalTotal + uniqueTotal + examsTotal + arrears;
 
-      var hasDiscount = unpaidExams.some(function(it) { return it.isDiscounted; });
+      var hasDiscount = examStatuses.some(function(it) { return it.isDiscounted; });
       var examCellHtml = '';
       if (unpaidExams.length > 0) {
+        var btnSummaryLabel = (paidOrWaivedCount > 0 ? (paidOrWaivedCount + ' Paid \u00b7 ') : '') +
+          (partialCount > 0 && partialCount === unpaidExams.length
+            ? (partialCount + ' Part Paid')
+            : (unpaidExams.length + ' Due')) +
+          ' &bull; Bal \u20a6' + formatAmount(examsTotal, false);
         examCellHtml = '<div style="margin-top:4px">' +
           '<button type="button" class="btn-sm" onclick="RichVineApp.openStudentExamFeesModal(\'' + s.id + '\')" style="display:inline-flex;align-items:center;gap:4px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:3px 7px;font-size:10.5px;font-weight:700;cursor:pointer" title="Click to edit external exam fee / apply discount: ' + _escapeAttr(examNamesPreview) + '">' +
-            '<i class="fas fa-graduation-cap"></i> ' + unpaidExams.length + ' Unpaid Exam' + (unpaidExams.length === 1 ? '' : 's') + ' &bull; \u20a6' + formatAmount(examsTotal, false) + (hasDiscount ? ' <span style="background:#b45309;color:#fff;padding:0 4px;border-radius:3px;font-size:9px">DISC</span>' : '') + ' <i class="fas fa-pen" style="font-size:9px;opacity:.75"></i>' +
+            '<i class="fas fa-graduation-cap"></i> ' + btnSummaryLabel + (hasDiscount ? ' <span style="background:#b45309;color:#fff;padding:0 4px;border-radius:3px;font-size:9px">DISC</span>' : '') + ' <i class="fas fa-pen" style="font-size:9px;opacity:.75"></i>' +
           '</button>' +
-          '<div style="font-size:10px;color:#b45309;margin-top:2px;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escapeAttr(unpaidExams.map(function(it){return it.name;}).join(', ')) + '</div>' +
+          '<div style="font-size:10px;color:#b45309;margin-top:2px;max-width:205px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escapeAttr(examNamesPreview) + '</div>' +
         '</div>';
-      } else if (includeExams && isExamClass) {
+      } else if (includeExams && (examStatuses.length > 0 || isExamClass)) {
         examCellHtml = '<div style="margin-top:4px">' +
-          '<button type="button" class="btn-sm" onclick="RichVineApp.openStudentExamFeesModal(\'' + s.id + '\')" style="display:inline-flex;align-items:center;gap:4px;background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:700;cursor:pointer" title="All exam fees paid or waived. Click to edit or adjust discount.">' +
-            '<i class="fas fa-check-circle"></i> Exam Fees Paid <i class="fas fa-pen" style="font-size:9px;opacity:.7"></i>' +
+          '<button type="button" class="btn-sm" onclick="RichVineApp.openStudentExamFeesModal(\'' + s.id + '\')" style="display:inline-flex;align-items:center;gap:4px;background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:700;cursor:pointer" title="Click to view or adjust exam fee rates: ' + _escapeAttr(examNamesPreview) + '">' +
+            '<i class="fas fa-check-circle"></i> Exam Fees Paid' + (examStatuses.length ? (' (' + examStatuses.length + ')') : '') + ' <i class="fas fa-pen" style="font-size:9px;opacity:.7"></i>' +
           '</button>' +
         '</div>';
       }
@@ -1709,8 +1724,14 @@ const RichVineApp = (() => {
     var studentUniqueItemsMap = {};
     studentUniqueItemsMap[studentId] = getStudentUniqueBillItems(student);
     var studentUnpaidExamsMap = {};
-    if (includeUnpaidExams && RichVineDB.getStudentUnpaidExternalExams) {
-      studentUnpaidExamsMap[studentId] = RichVineDB.getStudentUnpaidExternalExams(student);
+    var studentExamStatusesMap = {};
+    if (includeUnpaidExams) {
+      if (RichVineDB.getStudentExternalExamStatuses) {
+        studentExamStatusesMap[studentId] = RichVineDB.getStudentExternalExamStatuses(student);
+      }
+      if (RichVineDB.getStudentUnpaidExternalExams) {
+        studentUnpaidExamsMap[studentId] = RichVineDB.getStudentUnpaidExternalExams(student);
+      }
     }
 
     // Auto-save customized fee to student profile in DB
@@ -1726,6 +1747,7 @@ const RichVineApp = (() => {
       resumptionDate: resumptionDate,
       studentFeeMap: feeMap,
       studentUniqueItemsMap: studentUniqueItemsMap,
+      studentExamStatusesMap: studentExamStatusesMap,
       studentUnpaidExamsMap: studentUnpaidExamsMap,
       includeUnpaidExams: includeUnpaidExams,
       additionalFees: additionalFees,
@@ -1807,12 +1829,19 @@ const RichVineApp = (() => {
     var includeUnpaidExams = includeExamsEl ? includeExamsEl.checked : (RichVineDB.getConfig()?.externalExamConfig?.enabled !== false);
     var studentUniqueItemsMap = {};
     var studentUnpaidExamsMap = {};
+    var studentExamStatusesMap = {};
     students.forEach(function(st) {
       var uItems = getStudentUniqueBillItems(st);
       if (uItems.length) studentUniqueItemsMap[st.id] = uItems;
-      if (includeUnpaidExams && RichVineDB.getStudentUnpaidExternalExams) {
-        var exItems = RichVineDB.getStudentUnpaidExternalExams(st);
-        if (exItems.length) studentUnpaidExamsMap[st.id] = exItems;
+      if (includeUnpaidExams) {
+        if (RichVineDB.getStudentExternalExamStatuses) {
+          var exStats = RichVineDB.getStudentExternalExamStatuses(st);
+          if (exStats.length) studentExamStatusesMap[st.id] = exStats;
+        }
+        if (RichVineDB.getStudentUnpaidExternalExams) {
+          var exItems = RichVineDB.getStudentUnpaidExternalExams(st);
+          if (exItems.length) studentUnpaidExamsMap[st.id] = exItems;
+        }
       }
     });
 
@@ -1822,6 +1851,7 @@ const RichVineApp = (() => {
       resumptionDate: resumptionDate,
       studentFeeMap: studentFeeMap,
       studentUniqueItemsMap: studentUniqueItemsMap,
+      studentExamStatusesMap: studentExamStatusesMap,
       studentUnpaidExamsMap: studentUnpaidExamsMap,
       includeUnpaidExams: includeUnpaidExams,
       additionalFees: additionalFees,
@@ -3525,7 +3555,7 @@ const RichVineApp = (() => {
 
         const metaType = catSel.options[catSel.selectedIndex]?.dataset?.meta || "";
         const rawText  = catSel.options[catSel.selectedIndex]?.text || catId;
-        const catName  = rawText.replace(/^[\u{1F4D8}\u{1F393}\u{1F3F7}]\s*/u, '').split(' —')[0].split(' [')[0].trim();
+        const catName  = rawText.replace(/^[\u{1F4D7}\u{1F4D8}\u{1F393}\u{1F3F7}]\s*/u, '').split(' —')[0].split(' [')[0].trim();
         const amount = parseAmount(row.querySelector(".pay-item-amount")?.value);
         if (!amount || amount <= 0) return showAlert(`Please enter a valid amount for item #${i + 1} (${catName}).`);
 

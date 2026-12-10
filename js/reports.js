@@ -4023,26 +4023,47 @@ const RichVineReports = (() => {
         }
       });
 
-      // Build learner-specific unpaid external exam rows (Basic/Primary 6, JSS 3, SSS 3)
+      // Build learner-specific external exam rows (Basic/Primary 6, JSS 3, SSS 3):
+      // - Unpaid: full fee due
+      // - Part Paid: shows Fee, Paid so far, and Remaining Balance due
+      // - Fully Paid / Waived: clearly marked PAID (₦0.00 due)
       var includeUnpaidExams = options.includeUnpaidExams !== false;
+      var studentExamStatusesMap = options.studentExamStatusesMap || {};
       var studentUnpaidExamsMap = options.studentUnpaidExamsMap || {};
       var rawExams = !includeUnpaidExams
         ? []
-        : (Array.isArray(studentUnpaidExamsMap[s.id])
-            ? studentUnpaidExamsMap[s.id]
-            : ((typeof RichVineDB !== 'undefined' && typeof RichVineDB.getStudentUnpaidExternalExams === 'function')
-                ? RichVineDB.getStudentUnpaidExternalExams(s)
-                : []));
+        : (Array.isArray(studentExamStatusesMap[s.id])
+            ? studentExamStatusesMap[s.id]
+            : ((typeof RichVineDB !== 'undefined' && typeof RichVineDB.getStudentExternalExamStatuses === 'function')
+                ? RichVineDB.getStudentExternalExamStatuses(s)
+                : (Array.isArray(studentUnpaidExamsMap[s.id]) ? studentUnpaidExamsMap[s.id] : [])));
       var examRowsHtml = '';
       var examsTotal = 0;
       var examCount = 0;
       rawExams.forEach(function(eItem) {
-        var eAmt = Number(eItem.amount) || 0;
-        var eName = (eItem.name || '').trim();
-        if (eAmt > 0 && eName) {
-          examsTotal += eAmt;
+        var balAmt = Number(eItem.balance !== undefined ? eItem.balance : eItem.amount) || 0;
+        var paidAmt = Number(eItem.paidAmount) || 0;
+        var expectedAmt = Number(eItem.expectedAmount) || balAmt;
+        var baseName = (eItem.rawName || eItem.name || '').trim();
+        if (!baseName) return;
+
+        var st = eItem.status || (eItem.isWaived ? 'waived' : (balAmt <= 0 ? 'paid' : (paidAmt > 0 ? 'partial' : 'unpaid')));
+        if (st === 'paid') {
           examCount += 1;
-          examRowsHtml += '<tr class="row-exam"><td class="item-name"><span class="badge-exam">EXTERNAL EXAM</span> ' + esc(eName) + '</td><td class="amt">' + currency + fmt(eAmt) + '</td></tr>';
+          examRowsHtml += '<tr class="row-cleared"><td class="item-name"><span class="badge-cleared">&#10003; PAID</span> ' + esc(baseName) + ' <span class="exam-meta-sub">(Paid ' + currency + fmt(paidAmt || expectedAmt) + ' in full)</span></td><td class="amt text-green">' + currency + '0.00</td></tr>';
+        } else if (st === 'waived') {
+          examCount += 1;
+          examRowsHtml += '<tr class="row-cleared"><td class="item-name"><span class="badge-cleared">&#10003; WAIVED</span> ' + esc(baseName) + ' <span class="exam-meta-sub">(Waived / Scholarship)</span></td><td class="amt text-green">' + currency + '0.00</td></tr>';
+        } else if (st === 'partial' && balAmt > 0) {
+          examsTotal += balAmt;
+          examCount += 1;
+          var discNote = eItem.isDiscounted ? ' &bull; Disc. Fee' : '';
+          examRowsHtml += '<tr class="row-exam row-exam-partial"><td class="item-name"><span class="badge-exam-partial">PART PAID</span> ' + esc(baseName) + ' <span class="exam-meta-sub">(Fee: ' + currency + fmt(expectedAmt) + ' &bull; Paid: ' + currency + fmt(paidAmt) + discNote + ')</span></td><td class="amt">' + currency + fmt(balAmt) + '</td></tr>';
+        } else if (balAmt > 0) {
+          var fullName = (eItem.name || baseName).trim();
+          examsTotal += balAmt;
+          examCount += 1;
+          examRowsHtml += '<tr class="row-exam"><td class="item-name"><span class="badge-exam">EXTERNAL EXAM</span> ' + esc(fullName) + '</td><td class="amt">' + currency + fmt(balAmt) + '</td></tr>';
         }
       });
 
@@ -4457,6 +4478,9 @@ const RichVineReports = (() => {
       + '.row-exam { background: #fffbeb; }'
       + '.row-exam .item-name { color: #92400e; font-weight: 700; }'
       + '.badge-exam { background: #d97706; color: #fff; font-size: 6px; font-weight: 800; padding: 1px 3.5px; border-radius: 2px; margin-right: 3px; vertical-align: middle; }'
+      + '.row-exam-partial { background: #fefce8; }'
+      + '.badge-exam-partial { background: #b45309; color: #fff; font-size: 6px; font-weight: 800; padding: 1px 3.5px; border-radius: 2px; margin-right: 3px; vertical-align: middle; }'
+      + '.exam-meta-sub { font-size: 6.5px; font-weight: 600; color: #475569; margin-left: 2px; }'
       + '.inv-fee-table th {'
       + '  background: #1e293b;'
       + '  color: #ffffff;'

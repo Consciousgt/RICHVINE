@@ -479,7 +479,7 @@ class RichVineDB {
     return out;
   }
 
-  static getStudentUnpaidExternalExams(studentOrId, configOverride = null) {
+  static getStudentExternalExamStatuses(studentOrId, configOverride = null) {
     const db = this.get();
     const student = typeof studentOrId === "string"
       ? (db.students || []).find(s => s.id === studentOrId)
@@ -504,38 +504,54 @@ class RichVineDB {
         .map(it => String(it && it.name ? it.name : "").trim().toLowerCase())
     );
 
-    const unpaid = [];
+    const statuses = [];
     schedule.forEach(item => {
       if (!item.enabled) return;
       const defaultAmt = Number(item.amount) || 0;
       const rawOv = overrides[item.id];
       const hasOverride = rawOv !== undefined && rawOv !== null && rawOv !== "" && Number(rawOv) >= 0;
       const targetAmt = hasOverride ? Math.max(0, Number(rawOv) || 0) : defaultAmt;
-      if (targetAmt <= 0) return;
       if (manualUniqueNames.has(item.name.trim().toLowerCase())) return;
+
       const paid = this.getStudentCatPaidTotal(studentPayments, { id: item.id, name: item.name });
       const remaining = Math.max(0, Math.round((targetAmt - paid) * 100) / 100);
-      if (remaining > 0) {
-        const isDiscounted = hasOverride && targetAmt < defaultAmt;
-        const suffix = paid > 0
-          ? (isDiscounted ? " (Discounted Bal)" : " (Unpaid Bal)")
-          : (isDiscounted ? " (Discounted)" : "");
-        unpaid.push({
-          categoryId: item.id,
-          name: item.name + suffix,
-          rawName: item.name,
-          forClass: item.forClass,
-          defaultAmount: defaultAmt,
-          expectedAmount: targetAmt,
-          paidAmount: paid,
-          amount: remaining,
-          isPartial: paid > 0,
-          isDiscounted,
-          isExternalExam: true
-        });
-      }
+      const isDiscounted = hasOverride && targetAmt < defaultAmt;
+      const isWaived = hasOverride && targetAmt === 0 && defaultAmt > 0;
+      if (targetAmt <= 0 && !isWaived && paid <= 0) return;
+
+      let status = "unpaid";
+      if (isWaived && paid === 0) status = "waived";
+      else if (remaining === 0) status = "paid";
+      else if (paid > 0) status = "partial";
+
+      const suffix = status === "partial"
+        ? (isDiscounted ? " (Discounted Bal)" : " (Unpaid Bal)")
+        : (isDiscounted && status === "unpaid" ? " (Discounted)" : "");
+
+      statuses.push({
+        categoryId: item.id,
+        name: item.name + suffix,
+        rawName: item.name,
+        forClass: item.forClass,
+        defaultAmount: defaultAmt,
+        expectedAmount: targetAmt,
+        paidAmount: paid,
+        balance: remaining,
+        amount: remaining,
+        status,
+        isPartial: status === "partial",
+        isPaidInFull: status === "paid",
+        isWaived,
+        isDiscounted,
+        isExternalExam: true
+      });
     });
-    return unpaid;
+    return statuses;
+  }
+
+  static getStudentUnpaidExternalExams(studentOrId, configOverride = null) {
+    return this.getStudentExternalExamStatuses(studentOrId, configOverride)
+      .filter(it => (Number(it.balance) || 0) > 0);
   }
 
   // ── Tuition vs Other Fee Classification ─────────────────────────────────
