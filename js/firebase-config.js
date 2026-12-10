@@ -104,13 +104,13 @@ window.RichVineFirebase = {
     if ("gender" in clean && !["Male", "Female", "Other"].includes(clean.gender)) {
       clean.gender = deleteField();
     }
-    if ("status" in clean && !["Active", "Graduated", "Withdrawn", "Suspended", "Inactive"].includes(clean.status)) {
-      clean.status = "Active";
-    }
+    clean.status = ["Active", "Graduated", "Withdrawn", "Suspended", "Inactive"].includes(clean.status)
+      ? clean.status
+      : "Active";
     clean.currentClass = String(clean.currentClass || clean.class || "Primary 1").trim().slice(0, 50) || "Primary 1";
     clean.class = clean.currentClass;
 
-    if ("section" in clean && !["primary", "junior", "senior"].includes(clean.section)) {
+    if (!["primary", "junior", "senior"].includes(clean.section)) {
       const sec = window.getSectionByClass ? window.getSectionByClass(clean.currentClass) : null;
       clean.section = sec ? sec.id : "junior";
     }
@@ -311,11 +311,15 @@ window.RichVineFirebase = {
         const needsUpload = item._pendingUpload === true || (isLegacyLocalCol && !item._cloudSynced && !tombstones[item.id] && !tombstones[`${colName}_${item.id}`]);
         if (needsUpload) {
           try {
-            const clean = colName === "students" ? this._sanitizeStudentForCloud(item) : this._sanitize(item);
-            delete clean._pendingUpload;
-            delete clean._cloudSynced;
-            delete clean._localEditedAt;
-            await setDoc(doc(db, colName, item.id), clean, { merge: true });
+            if (colName === "students") {
+              await this._writeStudentDoc(item);
+            } else {
+              const clean = this._sanitize(item);
+              delete clean._pendingUpload;
+              delete clean._cloudSynced;
+              delete clean._localEditedAt;
+              await setDoc(doc(db, colName, item.id), clean, { merge: true });
+            }
             delete item._pendingUpload;
             delete item._localEditedAt;
             item._cloudSynced = true;
@@ -460,11 +464,15 @@ window.RichVineFirebase = {
               if (localIsNewer) {
                 reconciledLocal.push(item);
                 try {
-                  const clean = colName === "students" ? this._sanitizeStudentForCloud(item) : this._sanitize(item);
-                  delete clean._pendingUpload;
-                  delete clean._cloudSynced;
-                  delete clean._localEditedAt;
-                  await setDoc(doc(db, colName, item.id), clean, { merge: true });
+                  if (colName === "students") {
+                    await this._writeStudentDoc(item);
+                  } else {
+                    const clean = this._sanitize(item);
+                    delete clean._pendingUpload;
+                    delete clean._cloudSynced;
+                    delete clean._localEditedAt;
+                    await setDoc(doc(db, colName, item.id), clean, { merge: true });
+                  }
                   delete item._pendingUpload;
                   delete item._localEditedAt;
                   item._cloudSynced = true;
@@ -491,11 +499,15 @@ window.RichVineFirebase = {
               // (never destructively wipe un-deleted local records when a Firestore collection is empty or stale)
               reconciledLocal.push(item);
               try {
-                const clean = colName === "students" ? this._sanitizeStudentForCloud(item) : this._sanitize(item);
-                delete clean._pendingUpload;
-                delete clean._cloudSynced;
-                delete clean._localEditedAt;
-                await setDoc(doc(db, colName, item.id), clean, { merge: true });
+                if (colName === "students") {
+                  await this._writeStudentDoc(item);
+                } else {
+                  const clean = this._sanitize(item);
+                  delete clean._pendingUpload;
+                  delete clean._cloudSynced;
+                  delete clean._localEditedAt;
+                  await setDoc(doc(db, colName, item.id), clean, { merge: true });
+                }
                 delete item._pendingUpload;
                 delete item._localEditedAt;
                 item._cloudSynced = true;
@@ -565,6 +577,31 @@ window.RichVineFirebase = {
     }
   },
 
+  async _writeStudentDoc(student) {
+    const clean = this._sanitizeStudentForCloud(student);
+    const ref = doc(db, "students", student.id);
+    try {
+      await setDoc(ref, clean, { merge: true });
+    } catch (mergeErr) {
+      const msg = String(mergeErr?.message || "");
+      const isRuleErr = mergeErr?.code === "permission-denied" || /permission/i.test(msg);
+      if (!isRuleErr) throw mergeErr;
+      // Legacy doc in Firestore may contain a corrupted untouched field (e.g. non-string dob or bad type);
+      // retry once with a full clean overwrite (dropping deleteField sentinels, which omit cleared fields).
+      const deleteSentinel = deleteField();
+      const fullClean = {};
+      for (const [k, v] of Object.entries(clean)) {
+        if (v !== deleteSentinel && !(v && typeof v === "object" && v.__deleteField === true && deleteSentinel && deleteSentinel.__deleteField === true)) {
+          // Check constructor/methodName equality as well for real Firestore FieldValue sentinels
+          const isFieldVal = deleteSentinel && v && typeof v === "object" &&
+            (v === deleteSentinel || (v.constructor && deleteSentinel.constructor && v.constructor === deleteSentinel.constructor && v._methodName === deleteSentinel._methodName));
+          if (!isFieldVal) fullClean[k] = v;
+        }
+      }
+      await setDoc(ref, fullClean);
+    }
+  },
+
   async pullFromCloud(options = {}) {
     return this.syncWithCloud(true, options);
   },
@@ -573,8 +610,7 @@ window.RichVineFirebase = {
   async saveStudent(student) {
     try {
       if (!student || !student.id) return { ok: false, error: "Invalid student record" };
-      const clean = this._sanitizeStudentForCloud(student);
-      await setDoc(doc(db, "students", student.id), clean, { merge: true });
+      await this._writeStudentDoc(student);
       const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
       const target = localDb?.students?.find(s => s.id === student.id);
       if (target) {
