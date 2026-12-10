@@ -6385,7 +6385,8 @@ const RichVineApp = (() => {
       if (customInput) customInput.style.display = "none";
       if (feeSpec.includes("WAEC Examination")) amountInput.value = 65000;
       else if (feeSpec.includes("NECO Examination")) amountInput.value = 60000;
-      else if (feeSpec.includes("BECE Examination")) amountInput.value = 25000;
+      else if (feeSpec.includes("BECE Examination")) amountInput.value = 29000;
+      else if (feeSpec.includes("BECE Special Extension")) amountInput.value = 20000;
       else if (feeSpec.includes("Mock")) amountInput.value = 10000;
       else if (feeSpec.includes("Practical")) amountInput.value = 20000;
       else if (feeSpec.includes("Camping")) amountInput.value = 15000;

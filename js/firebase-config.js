@@ -1129,7 +1129,11 @@ window.RichVineFirebase = {
       if (snap.exists() && window.RichVineDB) {
         const localDb = window.RichVineDB.get();
         localDb.config = Object.assign({}, localDb.config || {}, snap.data());
+        const migrated = window.RichVineDB.applyDefaultConfigMigrations
+          ? window.RichVineDB.applyDefaultConfigMigrations(localDb)
+          : false;
         window.RichVineDB.save(localDb);
+        if (migrated) this.saveSchoolConfig(localDb.config);
       }
     } catch (e) {
       console.warn("[Firebase] syncSchoolConfigOnly note:", e.message);
@@ -1439,6 +1443,9 @@ window.RichVineFirebase = {
       if (snap.exists() && window.RichVineDB) {
         const localDb = window.RichVineDB.get();
         localDb.config = Object.assign({}, localDb.config || {}, snap.data());
+        if (window.RichVineDB.applyDefaultConfigMigrations) {
+          window.RichVineDB.applyDefaultConfigMigrations(localDb);
+        }
         window.RichVineDB.save(localDb);
         if (window.RichVineApp && window.RichVineApp.refreshCurrentTab) {
           this._scheduleRefresh(() => window.RichVineApp.refreshCurrentTab());

@@ -92,8 +92,8 @@ const TUTORIAL_MONTHS = [
 
 const TUTORIAL_FEE_CATEGORIES = [
   { id: "monthly_tuition", name: "Monthly Tutorial Fee", isMonthly: true, description: "Monthly tuition starting from October" },
-  { id: "bece_exam_fee", name: "BECE Examination Fee", forClass: "JSS 3", defaultAmount: 25000 },
-  { id: "bece_lesson_fee", name: "BECE Special Extension Lesson", forClass: "JSS 3", defaultAmount: 10000 },
+  { id: "bece_exam_fee", name: "BECE Examination Fee", forClass: "JSS 3", defaultAmount: 29000 },
+  { id: "bece_lesson_fee", name: "BECE Special Extension Lesson", forClass: "JSS 3", defaultAmount: 20000 },
   { id: "waec_exam_fee", name: "WAEC Examination Fee", forClass: "SS 3", defaultAmount: 65000 },
   { id: "neco_exam_fee", name: "NECO Examination Fee", forClass: "SS 3", defaultAmount: 60000 },
   { id: "mock_exams_fee", name: "Mock Examination Fee", defaultAmount: 10000 },
@@ -120,8 +120,8 @@ const DEFAULT_DATA = {
       items: {
         common_entrance_fee: { enabled: true, amount: 25000, label: "Common Entrance / First School Leaving Exam Fee", forClass: "Primary 6" },
         primary6_lesson_fee: { enabled: true, amount: 10000, label: "Basic 6 / Primary 6 Exam Extension Lesson Fee", forClass: "Primary 6" },
-        bece_fee:            { enabled: true, amount: 25000, label: "BECE Examination Fee", forClass: "JSS 3" },
-        bece_lesson_fee:     { enabled: true, amount: 10000, label: "BECE Lesson Fee", forClass: "JSS 3" },
+        bece_fee:            { enabled: true, amount: 29000, label: "BECE Examination Fee", forClass: "JSS 3" },
+        bece_lesson_fee:     { enabled: true, amount: 20000, label: "BECE Lesson Fee", forClass: "JSS 3" },
         waec_fee:            { enabled: true, amount: 65000, label: "WAEC Examination Fee", forClass: "SSS 3" },
         neco_fee:            { enabled: true, amount: 60000, label: "NECO Examination Fee", forClass: "SSS 3" },
         waec_logistics:      { enabled: true, amount: 20000, label: "WAEC Logistics Fee", forClass: "SSS 3" },
@@ -152,8 +152,8 @@ const DEFAULT_DATA = {
     { id: "common_entrance_fee", name: "Common Entrance / First School Leaving Exam Fee", defaultAmount: 25000, hasMeta: false, forClass: "Primary 6", isExternalExam: true },
     { id: "primary6_lesson_fee", name: "Basic 6 / Primary 6 Exam Extension Lesson Fee", defaultAmount: 10000, hasMeta: false, forClass: "Primary 6", isExternalExam: true },
     // JSS 3 Special Examination Fees
-    { id: "bece_fee", name: "BECE Examination Fee", defaultAmount: 25000, hasMeta: false, forClass: "JSS 3", isExternalExam: true },
-    { id: "bece_lesson_fee", name: "BECE Lesson Fee", defaultAmount: 10000, hasMeta: false, forClass: "JSS 3", isExternalExam: true },
+    { id: "bece_fee", name: "BECE Examination Fee", defaultAmount: 29000, hasMeta: false, forClass: "JSS 3", isExternalExam: true },
+    { id: "bece_lesson_fee", name: "BECE Lesson Fee", defaultAmount: 20000, hasMeta: false, forClass: "JSS 3", isExternalExam: true },
     // SS3 Special Senior School Fees & Official Pricing
     { id: "waec_fee", name: "WAEC Examination Fee", defaultAmount: 65000, hasMeta: false, forClass: "SSS 3", isExternalExam: true },
     { id: "neco_fee", name: "NECO Examination Fee", defaultAmount: 60000, hasMeta: false, forClass: "SSS 3", isExternalExam: true },
@@ -302,9 +302,23 @@ class RichVineDB {
       if (!data.feeCategories || !data.feeCategories.some(c => c.id === "common_entrance_fee")) {
         data.feeCategories = DEFAULT_DATA.feeCategories;
         needsSave = true;
+      } else {
+        data.feeCategories.forEach(c => {
+          if (c && c.id === "bece_fee" && Number(c.defaultAmount) === 25000) {
+            c.defaultAmount = 29000;
+            needsSave = true;
+          }
+          if (c && c.id === "bece_lesson_fee" && Number(c.defaultAmount) === 10000) {
+            c.defaultAmount = 20000;
+            needsSave = true;
+          }
+        });
       }
       if (!data.config.externalExamConfig || !data.config.externalExamConfig.items) {
         data.config.externalExamConfig = JSON.parse(JSON.stringify(DEFAULT_DATA.config.externalExamConfig));
+        data._bece2026RatesV2Migrated = true;
+        needsSave = true;
+      } else if (this.applyDefaultConfigMigrations(data)) {
         needsSave = true;
       }
 
@@ -348,6 +362,24 @@ class RichVineDB {
         console.error("Critical storage failure:", inner);
       }
     }
+  }
+
+  static applyDefaultConfigMigrations(dbObj) {
+    if (!dbObj || !dbObj.config || dbObj._bece2026RatesV2Migrated) return false;
+    const items = dbObj.config.externalExamConfig && dbObj.config.externalExamConfig.items;
+    let changed = false;
+    if (items) {
+      if (items.bece_fee && Number(items.bece_fee.amount) === 25000) {
+        items.bece_fee.amount = 29000;
+        changed = true;
+      }
+      if (items.bece_lesson_fee && Number(items.bece_lesson_fee.amount) === 10000) {
+        items.bece_lesson_fee.amount = 20000;
+        changed = true;
+      }
+    }
+    dbObj._bece2026RatesV2Migrated = true;
+    return changed;
   }
 
   static clearAllData() {
