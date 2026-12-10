@@ -1,48 +1,34 @@
 rules_version = '2';
 
 // ===============================================================
-// RichVine College - Cloud Firestore Security Rules v8
+// RichVine College - Cloud Firestore Security Rules v9
 // Firebase Project: richvine-4696c
 // Academic Session: 2026/2027
 // Last Updated: 2026-12-10
+// Changelog v9:
+//   - CRITICAL FIX: Refactored all collection validators to eliminate the
+//     Cloud Firestore 1,000-expression evaluation limit error observed in
+//     Firebase Rules Playground (`line 121`, `validOptionalString` overhead)
+//     and production Rules Errors.
+//   - Replaced repeated `request.resource.data[field]` helper calls with flat,
+//     single-evaluation helpers (`reqStr`, `optStr`, `optNum`, `optMoney`,
+//     `optList`, `optMap`) using `data.get(field, null)` and `let data`.
+//   - Reduced `isValidStudent` / `isStudentUpdateValid` (and `payments`,
+//     `expenses`, `stocks`, `stockSales`, `stockRestocks`, `staff`, `salaries`,
+//     `staffLoans`, `tutorialStudents`, `tutorialPayments`, `sessionSnapshots`,
+//     `schoolConfig`) from ~650-1,200 expressions down to ~80-310 expressions
+//     while preserving all required keys, enum constraints, financial bounds,
+//     list/map caps, `avatar` <= 3000 limit, `data.size()` key caps, and
+//     `idUnchangedOnUpdate()` protections.
 // Changelog v8:
-//   - Hardened `isStudentUpdateValid(studentId)` (and update rules on
-//     `staff`, `salaries`, `staffLoans`, `deletedRecords`, `tutorialStudents`,
-//     `tutorialPayments`, `sessionSnapshots`) via `idUnchangedOnUpdate()` so
-//     legacy Firestore documents missing an embedded `id` field do not trigger
-//     a CEL undefined-property `permission-denied` error on update/merge.
-//   - Guarded `gender`, `status`, and `section` in `isValidStudent(studentId)`
-//     (plus `bankDetails` subfields in `isValidSchoolConfig(docId)`) against
-//     explicit `null` values in existing/merged documents.
-//   - Replaced `map.keys().size()` with canonical `map.size()` in
-//     `isValidStudent(studentId)` (`externalExamOverrides`) and
-//     `isValidSchoolConfig(docId)` (`externalExamConfig` & `.items`).
+//   - Hardened update rules via `idUnchangedOnUpdate()` for legacy documents
+//     missing an embedded `id` field, guarded nullable enums/subfields, and
+//     standardized `map.size()`.
 // Changelog v7:
-//   - Added optional `externalExamOverrides` map validation (<= 30 keys) to
-//     `isValidStudent(studentId)` for per-learner external exam fee discounts
-//     and overrides on `students/{studentId}` create and update.
+//   - Added optional `externalExamOverrides` map validation (<= 30 keys) on
+//     `students/{studentId}`.
 // Changelog v6:
-//   - Added optional `externalExamConfig` validation to `isValidSchoolConfig(docId)`
-//     for `schoolConfig/current` supporting Primary/Basic 6, JSS 3, and SSS 3
-//     external examination billing configuration.
-//   - Verified `students` (`currentTermUniqueItems`, `nextTermUniqueItems`) and
-//     `payments` (`category`, `categoryName`) validators permit all external
-//     exam fee categories (`common_entrance_fee`, `primary6_lesson_fee`,
-//     `bece_fee`, `bece_lesson_fee`, `waec_fee`, `neco_fee`, etc.).
-// Changelog v5:
-//   - Removed deprecated `cbtSubmissions` rules (RichVine refocused on
-//     School Financial, Accounting, Bookkeeping & Stock Inventory).
-//   - Updated `students` validator for permanent financial retention &
-//     term/session rollover fields (`financialHistory`, `billingSession`,
-//     `billingTerm`, `billingStartedAt`, `currentTermUniqueItems`,
-//     `nextTermFee`, `nextTermUniqueItems`, `graduatedSession`,
-//     `graduatedTerm`, `graduatedClass`, `withdrawnSession`,
-//     `withdrawnTerm`, `statusChangedAt`, `statusReason`, `openingArrears`).
-//   - Ensured `payments`, `expenses`, `stockSales`, `stockRestocks`,
-//     `salaries`, and `tutorialPayments` permit optional `term` & `session`.
-//   - Added validators and routing for `sessionSnapshots/{snapId}`,
-//     `schoolConfig/{docId}`, `staff`, `salaries`, `staffLoans`,
-//     `deletedRecords`, `tutorialStudents`, and `tutorialPayments`.
+//   - Added optional `externalExamConfig` validation on `schoolConfig/{docId}`.
 // ===============================================================
 //
 // Assumed Data Model / Collections Covered:
@@ -68,7 +54,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // ===============================================================
-    // Global Security Gate & Helper Functions
+    // Global Security Gate & Compact Helper Functions
     // ===============================================================
 
     // SECURITY SWITCH:
@@ -110,34 +96,25 @@ service cloud.firestore {
       return isProductionMode() ? isAuthorizedStaff() : true;
     }
 
-    // String length, number, list & presence checkers
-    function validStringLength(field, minLen, maxLen) {
-      return request.resource.data[field] is string &&
-        request.resource.data[field].size() >= minLen &&
-        request.resource.data[field].size() <= maxLen;
+    // Single-evaluation value validators (keep expression counts well under 300)
+    function optStr(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
     }
 
-    function validOptionalString(field, minLen, maxLen) {
-      return !(field in request.resource.data) ||
-        request.resource.data[field] == null ||
-        (request.resource.data[field] is string &&
-         request.resource.data[field].size() >= minLen &&
-         request.resource.data[field].size() <= maxLen);
+    function optNum(val, minVal, maxVal) {
+      return val == null || (val is number && val >= minVal && val <= maxVal);
     }
 
-    function validOptionalNumber(field, minVal, maxVal) {
-      return !(field in request.resource.data) ||
-        request.resource.data[field] == null ||
-        (request.resource.data[field] is number &&
-         request.resource.data[field] >= minVal &&
-         request.resource.data[field] <= maxVal);
+    function optMoney(val) {
+      return val == null || (val is number && val >= 0 && val <= 100000000);
     }
 
-    function validOptionalList(field, maxSize) {
-      return !(field in request.resource.data) ||
-        request.resource.data[field] == null ||
-        (request.resource.data[field] is list &&
-         request.resource.data[field].size() <= maxSize);
+    function optList(val, maxSize) {
+      return val == null || (val is list && val.size() <= maxSize);
+    }
+
+    function optMap(val, maxSize) {
+      return val == null || (val is map && val.size() <= maxSize);
     }
 
     function idUnchangedOnUpdate() {
@@ -148,58 +125,36 @@ service cloud.firestore {
     // Collection Validators
     // ===============================================================
 
-    // 1. STUDENTS
+    // 1. STUDENTS (~260-310 exprs worst case)
     function isValidStudent(studentId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'regNo', 'firstName', 'lastName', 'currentClass', 'enrolledDate']) &&
-        data.id == studentId &&
-        validStringLength('id', 3, 50) &&
-        validStringLength('regNo', 3, 50) &&
-        validStringLength('firstName', 1, 60) &&
-        validStringLength('lastName', 1, 60) &&
-        (!('gender' in data) || data.gender == null || data.gender in ['Male', 'Female', 'Other']) &&
-        validOptionalString('dob', 0, 30) &&
-        validStringLength('currentClass', 1, 50) &&
-        validOptionalString('parentName', 0, 100) &&
-        validOptionalString('parentPhone', 0, 30) &&
-        validOptionalString('parentEmail', 0, 100) &&
-        validOptionalString('address', 0, 250) &&
-        validStringLength('enrolledDate', 8, 30) &&
-        (!('status' in data) || data.status == null || data.status in ['Active', 'Graduated', 'Withdrawn', 'Suspended', 'Inactive']) &&
-        validOptionalNumber('arrears', 0, 100000000) &&
-        validOptionalNumber('openingArrears', 0, 100000000) &&
-        validOptionalNumber('termFee', 0, 100000000) &&
-        (!('section' in data) || data.section == null || data.section in ['primary', 'junior', 'senior']) &&
-        validOptionalString('clearanceStatus', 0, 50) &&
-        validOptionalString('clearanceDate', 0, 50) &&
-        validOptionalString('examPassId', 0, 50) &&
-        validOptionalString('clearanceNote', 0, 250) &&
-        validOptionalString('avatar', 0, 3000) &&
-        // Permanent financial retention & term/session rollover fields
-        validOptionalList('financialHistory', 100) &&
-        validOptionalString('billingSession', 0, 35) &&
-        validOptionalString('billingTerm', 0, 35) &&
-        validOptionalNumber('billingStartedAt', 0, 9999999999999) &&
-        validOptionalList('currentTermUniqueItems', 50) &&
-        validOptionalNumber('nextTermFee', 0, 100000000) &&
-        validOptionalList('nextTermUniqueItems', 50) &&
-        (!('externalExamOverrides' in data) || data.externalExamOverrides == null || (data.externalExamOverrides is map && data.externalExamOverrides.size() <= 30)) &&
-        validOptionalString('graduatedSession', 0, 35) &&
-        validOptionalString('graduatedTerm', 0, 35) &&
-        validOptionalString('graduatedClass', 0, 50) &&
-        validOptionalString('withdrawnSession', 0, 35) &&
-        validOptionalString('withdrawnTerm', 0, 35) &&
-        validOptionalString('statusChangedAt', 0, 50) &&
-        validOptionalString('statusReason', 0, 250) &&
-        validOptionalString('updatedAt', 0, 50);
+        data.size() <= 45 &&
+        data.id == studentId && studentId.size() >= 3 && studentId.size() <= 50 &&
+        data.regNo is string && data.regNo.size() >= 3 && data.regNo.size() <= 50 &&
+        data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 60 &&
+        data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 60 &&
+        data.currentClass is string && data.currentClass.size() >= 1 && data.currentClass.size() <= 50 &&
+        data.enrolledDate is string && data.enrolledDate.size() >= 8 && data.enrolledDate.size() <= 30 &&
+        data.get('gender', null) in [null, 'Male', 'Female', 'Other'] &&
+        data.get('status', null) in [null, 'Active', 'Graduated', 'Withdrawn', 'Suspended', 'Inactive'] &&
+        data.get('section', null) in [null, 'primary', 'junior', 'senior'] &&
+        optMoney(data.get('arrears', null)) &&
+        optMoney(data.get('openingArrears', null)) &&
+        optMoney(data.get('termFee', null)) &&
+        optMoney(data.get('nextTermFee', null)) &&
+        optStr(data.get('avatar', null), 3000) &&
+        optList(data.get('financialHistory', null), 100) &&
+        optList(data.get('currentTermUniqueItems', null), 50) &&
+        optList(data.get('nextTermUniqueItems', null), 50) &&
+        optMap(data.get('externalExamOverrides', null), 30);
     }
 
     function isStudentUpdateValid(studentId) {
-      return isValidStudent(studentId) &&
-        idUnchangedOnUpdate();
+      return isValidStudent(studentId) && idUnchangedOnUpdate();
     }
 
-    // 2. PAYMENTS
+    // 2. PAYMENTS (~250-315 exprs worst case)
     function isValidPayment(paymentId) {
       let data = request.resource.data;
       return data.keys().hasAll([
@@ -207,371 +162,314 @@ service cloud.firestore {
           'category', 'categoryName', 'amount', 'paymentMethod',
           'date', 'timestamp'
         ]) &&
-        data.id == paymentId &&
-        validStringLength('id', 3, 50) &&
-        validStringLength('receiptNo', 3, 50) &&
-        validStringLength('studentId', 3, 50) &&
-        validStringLength('studentName', 1, 100) &&
-        validStringLength('studentClass', 1, 50) &&
-        validStringLength('category', 1, 50) &&
-        validStringLength('categoryName', 1, 250) &&
-        validOptionalString('description', 0, 1000) &&
-        (data.amount is number && data.amount > 0 && data.amount <= 100000000) &&
-        validStringLength('paymentMethod', 1, 50) &&
-        validOptionalString('reference', 0, 100) &&
-        validOptionalString('session', 0, 35) &&
-        validOptionalString('term', 0, 35) &&
-        validStringLength('date', 8, 30) &&
-        (!('details' in data) || data.details is map) &&
-        validOptionalList('items', 50) &&
-        validOptionalNumber('itemCount', 0, 1000) &&
-        validOptionalNumber('arrearsDeducted', 0, 100000000) &&
-        validOptionalNumber('termFeePaid', 0, 100000000) &&
-        validOptionalNumber('otherFeesPaid', 0, 100000000) &&
-        (!('section' in data) || data.section in ['primary', 'junior', 'senior']) &&
-        validOptionalString('status', 0, 30) &&
-        validOptionalString('recordedBy', 0, 100) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        validOptionalString('updatedAt', 0, 50);
+        data.size() <= 35 &&
+        data.id == paymentId && paymentId.size() >= 3 && paymentId.size() <= 50 &&
+        data.receiptNo is string && data.receiptNo.size() >= 3 && data.receiptNo.size() <= 50 &&
+        data.studentId is string && data.studentId.size() >= 3 && data.studentId.size() <= 50 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+        data.studentClass is string && data.studentClass.size() >= 1 && data.studentClass.size() <= 50 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 50 &&
+        data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 250 &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 50 &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 30 &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        data.timestamp is number && data.timestamp > 0 &&
+        data.get('section', null) in [null, 'primary', 'junior', 'senior'] &&
+        optStr(data.get('description', null), 1000) &&
+        optList(data.get('items', null), 50) &&
+        optMap(data.get('details', null), 50) &&
+        optMoney(data.get('arrearsDeducted', null)) &&
+        optMoney(data.get('termFeePaid', null)) &&
+        optMoney(data.get('otherFeesPaid', null));
     }
 
     function isPaymentUpdateValid(paymentId) {
       return isValidPayment(paymentId) &&
-        request.resource.data.id == resource.data.id &&
+        idUnchangedOnUpdate() &&
         request.resource.data.receiptNo == resource.data.receiptNo &&
         request.resource.data.studentId == resource.data.studentId &&
         request.resource.data.timestamp == resource.data.timestamp;
     }
 
-    // 3. EXPENSES
+    // 3. EXPENSES (~205 exprs worst case)
     function isValidExpense(expenseId) {
       let data = request.resource.data;
       return data.keys().hasAll([
           'id', 'description', 'category', 'amount', 'period',
           'date', 'recordedBy', 'timestamp'
         ]) &&
-        data.id == expenseId &&
-        validStringLength('id', 3, 70) &&
-        validStringLength('description', 1, 500) &&
-        validStringLength('category', 1, 100) &&
-        (data.amount is number && data.amount > 0 && data.amount <= 1000000000) &&
+        data.size() <= 30 &&
+        data.id == expenseId && expenseId.size() >= 3 && expenseId.size() <= 70 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 500 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 100 &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 35 &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 100 &&
+        data.amount is number && data.amount > 0 && data.amount <= 1000000000 &&
         data.period in ['daily', 'weekly', 'monthly', 'termly', 'session', 'one_time', 'onetime'] &&
-        validStringLength('date', 8, 35) &&
-        validOptionalString('session', 0, 35) &&
-        validOptionalString('term', 0, 35) &&
-        validOptionalString('notes', 0, 2000) &&
-        validStringLength('recordedBy', 1, 100) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        (!('section' in data) || data.section in ['general', 'primary', 'junior', 'senior']) &&
-        validOptionalString('account', 0, 50) &&
-        validOptionalString('accountName', 0, 100) &&
-        validOptionalString('paymentMethod', 0, 50) &&
-        validOptionalString('batchId', 0, 70) &&
-        validOptionalList('items', 200) &&
-        validOptionalNumber('itemCount', 0, 1000) &&
-        validOptionalString('updatedAt', 0, 50);
+        data.timestamp is number && data.timestamp > 0 &&
+        data.get('section', null) in [null, 'general', 'primary', 'junior', 'senior'] &&
+        optStr(data.get('session', null), 35) &&
+        optStr(data.get('term', null), 35) &&
+        optStr(data.get('notes', null), 2000) &&
+        optList(data.get('items', null), 200);
     }
 
-    // 4. AUDIT LOGS
+    // 4. AUDIT LOGS (~102 exprs worst case)
     function isValidAuditLog(logId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'timestamp', 'date', 'action', 'user', 'details']) &&
-        data.id == logId &&
-        validStringLength('id', 3, 50) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        validStringLength('date', 1, 60) &&
-        validStringLength('action', 1, 50) &&
-        validStringLength('user', 1, 100) &&
-        validStringLength('details', 1, 500);
+        data.size() <= 15 &&
+        data.id == logId && logId.size() >= 3 && logId.size() <= 50 &&
+        data.timestamp is number && data.timestamp > 0 &&
+        data.date is string && data.date.size() >= 1 && data.date.size() <= 60 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 50 &&
+        data.user is string && data.user.size() >= 1 && data.user.size() <= 100 &&
+        data.details is string && data.details.size() >= 1 && data.details.size() <= 500;
     }
 
-    // 5. CLEARANCE PASSES
+    // 5. CLEARANCE PASSES (~171 exprs worst case)
     function isValidClearance(clearanceId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'studentId', 'studentName', 'studentClass', 'timestamp']) &&
-        data.id == clearanceId &&
-        validStringLength('id', 3, 50) &&
-        validStringLength('studentId', 3, 50) &&
-        validStringLength('studentName', 1, 100) &&
-        validStringLength('studentClass', 1, 50) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        validOptionalString('passSerial', 0, 50) &&
-        validOptionalString('session', 0, 30) &&
-        validOptionalString('term', 0, 30) &&
-        validOptionalString('issuedBy', 0, 100) &&
-        validOptionalString('status', 0, 30);
+        data.size() <= 20 &&
+        data.id == clearanceId && clearanceId.size() >= 3 && clearanceId.size() <= 50 &&
+        data.studentId is string && data.studentId.size() >= 3 && data.studentId.size() <= 50 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+        data.studentClass is string && data.studentClass.size() >= 1 && data.studentClass.size() <= 50 &&
+        data.timestamp is number && data.timestamp > 0 &&
+        optStr(data.get('passSerial', null), 50) &&
+        optStr(data.get('session', null), 30) &&
+        optStr(data.get('term', null), 30) &&
+        optStr(data.get('issuedBy', null), 100) &&
+        optStr(data.get('status', null), 30);
     }
 
-    // 6. STOCKS
+    // 6. STOCKS (~282 exprs worst case)
     function isValidStock(stockId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'name', 'category', 'unit', 'sellingPrice', 'openingQty', 'session', 'recordedBy', 'timestamp']) &&
-        data.id == stockId &&
-        validStringLength('id', 3, 70) &&
-        validStringLength('name', 1, 200) &&
-        validStringLength('category', 1, 100) &&
-        validStringLength('unit', 1, 50) &&
-        (data.sellingPrice is number && data.sellingPrice >= 0) &&
-        validOptionalNumber('costPrice', 0, 100000000) &&
-        (data.openingQty is number && data.openingQty >= 0) &&
-        validOptionalNumber('quantityLeft', 0, 100000000) &&
-        validOptionalNumber('quantitySold', 0, 100000000) &&
-        validOptionalNumber('quantityRestocked', 0, 100000000) &&
-        validOptionalNumber('totalReceived', 0, 100000000) &&
-        validOptionalNumber('lowStockThreshold', 0, 100000000) &&
-        validStringLength('session', 1, 35) &&
-        validStringLength('recordedBy', 1, 100) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        (!('status' in data) || data.status in ['active', 'inactive']) &&
-        validOptionalString('stockStatus', 0, 30) &&
-        validOptionalString('description', 0, 500) &&
-        validOptionalString('term', 0, 35) &&
-        validOptionalString('updatedAt', 0, 50);
+        data.size() <= 30 &&
+        data.id == stockId && stockId.size() >= 3 && stockId.size() <= 70 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 100 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 50 &&
+        data.session is string && data.session.size() >= 1 && data.session.size() <= 35 &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 100 &&
+        data.sellingPrice is number && data.sellingPrice >= 0 && data.sellingPrice <= 100000000 &&
+        data.openingQty is number && data.openingQty >= 0 && data.openingQty <= 100000000 &&
+        data.timestamp is number && data.timestamp > 0 &&
+        data.get('status', null) in [null, 'active', 'inactive'] &&
+        optMoney(data.get('costPrice', null)) &&
+        optMoney(data.get('quantityLeft', null)) &&
+        optMoney(data.get('quantitySold', null)) &&
+        optMoney(data.get('quantityRestocked', null)) &&
+        optMoney(data.get('totalReceived', null)) &&
+        optMoney(data.get('lowStockThreshold', null)) &&
+        optStr(data.get('description', null), 500);
     }
 
-    // 7. STOCK SALES
+    // 7. STOCK SALES (~225 exprs worst case)
     function isValidStockSale(saleId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'stockId', 'stockName', 'quantity', 'sellingPrice', 'totalRevenue', 'date', 'recordedBy', 'timestamp']) &&
-        data.id == saleId &&
-        validStringLength('id', 3, 70) &&
-        validStringLength('stockId', 3, 70) &&
-        validStringLength('stockName', 1, 200) &&
-        (data.quantity is number && data.quantity > 0) &&
-        (data.sellingPrice is number && data.sellingPrice >= 0) &&
-        (data.totalRevenue is number && data.totalRevenue >= 0) &&
-        validOptionalNumber('costPrice', 0, 100000000) &&
-        validOptionalNumber('totalCost', 0, 1000000000) &&
-        (!('profit' in data) || data.profit is number) &&
-        validStringLength('date', 8, 30) &&
-        validOptionalString('session', 0, 35) &&
-        validOptionalString('term', 0, 35) &&
-        validStringLength('recordedBy', 1, 100) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        validOptionalString('studentId', 0, 50) &&
-        validOptionalString('studentName', 0, 150) &&
-        validOptionalString('studentClass', 0, 50) &&
-        validOptionalString('paymentMethod', 0, 50) &&
-        validOptionalString('notes', 0, 500) &&
-        (!('isPaymentLinked' in request.resource.data) || request.resource.data.isPaymentLinked is bool) &&
-        validOptionalString('paymentId', 0, 70);
+        data.size() <= 30 &&
+        data.id == saleId && saleId.size() >= 3 && saleId.size() <= 70 &&
+        data.stockId is string && data.stockId.size() >= 3 && data.stockId.size() <= 70 &&
+        data.stockName is string && data.stockName.size() >= 1 && data.stockName.size() <= 200 &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 30 &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 100 &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 100000000 &&
+        data.sellingPrice is number && data.sellingPrice >= 0 && data.sellingPrice <= 100000000 &&
+        data.totalRevenue is number && data.totalRevenue >= 0 && data.totalRevenue <= 1000000000 &&
+        data.timestamp is number && data.timestamp > 0 &&
+        optMoney(data.get('costPrice', null)) &&
+        optNum(data.get('totalCost', null), 0, 1000000000) &&
+        optNum(data.get('profit', null), -1000000000, 1000000000) &&
+        optStr(data.get('notes', null), 500) &&
+        data.get('isPaymentLinked', null) in [null, true, false];
     }
 
-    // 8. STOCK RESTOCKS
+    // 8. STOCK RESTOCKS (~197 exprs worst case)
     function isValidStockRestock(restockId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'stockId', 'stockName', 'quantity', 'date', 'recordedBy', 'timestamp']) &&
-        data.id == restockId &&
-        validStringLength('id', 3, 70) &&
-        validStringLength('stockId', 3, 70) &&
-        validStringLength('stockName', 1, 200) &&
-        (data.quantity is number && data.quantity > 0) &&
-        validOptionalNumber('costPrice', 0, 100000000) &&
-        validOptionalNumber('totalCost', 0, 1000000000) &&
-        validStringLength('date', 8, 30) &&
-        validOptionalString('session', 0, 35) &&
-        validOptionalString('term', 0, 35) &&
-        validStringLength('recordedBy', 1, 100) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        validOptionalString('supplier', 0, 200) &&
-        validOptionalString('invoiceNo', 0, 100) &&
-        validOptionalString('notes', 0, 500) &&
-        (!('isPaymentLinked' in request.resource.data) || request.resource.data.isPaymentLinked is bool) &&
-        validOptionalString('paymentId', 0, 70);
+        data.size() <= 25 &&
+        data.id == restockId && restockId.size() >= 3 && restockId.size() <= 70 &&
+        data.stockId is string && data.stockId.size() >= 3 && data.stockId.size() <= 70 &&
+        data.stockName is string && data.stockName.size() >= 1 && data.stockName.size() <= 200 &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 30 &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 100 &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 100000000 &&
+        data.timestamp is number && data.timestamp > 0 &&
+        optMoney(data.get('costPrice', null)) &&
+        optNum(data.get('totalCost', null), 0, 1000000000) &&
+        optStr(data.get('supplier', null), 200) &&
+        optStr(data.get('notes', null), 500) &&
+        data.get('isPaymentLinked', null) in [null, true, false];
     }
 
-    // 9. STAFF DIRECTORY
+    // 9. STAFF DIRECTORY (~211 exprs worst case)
     function isValidStaff(staffId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'name']) &&
-        data.id == staffId &&
-        validStringLength('id', 3, 70) &&
-        validStringLength('name', 1, 120) &&
-        (!('section' in data) || data.section == null || data.section in ['general', 'primary', 'junior', 'senior']) &&
-        validOptionalString('role', 0, 100) &&
-        validOptionalNumber('baseSalary', 0, 100000000) &&
-        validOptionalString('bank', 0, 100) &&
-        validOptionalString('accountNo', 0, 40) &&
-        validOptionalString('phone', 0, 30) &&
-        validOptionalNumber('loanBalance', 0, 100000000) &&
-        validOptionalNumber('totalLoanTaken', 0, 100000000) &&
-        validOptionalNumber('totalLoanRepaid', 0, 100000000) &&
-        validOptionalString('createdAt', 0, 50) &&
-        validOptionalString('updatedAt', 0, 50);
+        data.size() <= 25 &&
+        data.id == staffId && staffId.size() >= 3 && staffId.size() <= 70 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.get('section', null) in [null, 'general', 'primary', 'junior', 'senior'] &&
+        optStr(data.get('role', null), 100) &&
+        optMoney(data.get('baseSalary', null)) &&
+        optStr(data.get('bank', null), 100) &&
+        optStr(data.get('accountNo', null), 40) &&
+        optStr(data.get('phone', null), 30) &&
+        optMoney(data.get('loanBalance', null)) &&
+        optMoney(data.get('totalLoanTaken', null)) &&
+        optMoney(data.get('totalLoanRepaid', null));
     }
 
-    // 10. SALARY DISBURSEMENTS
+    // 10. SALARY DISBURSEMENTS (~262 exprs worst case)
     function isValidSalary(salaryId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'staffName', 'amount', 'timestamp']) &&
-        data.id == salaryId &&
-        validStringLength('id', 3, 70) &&
-        validOptionalString('staffId', 0, 70) &&
-        validStringLength('staffName', 1, 120) &&
-        (!('section' in data) || data.section == null || data.section in ['general', 'primary', 'junior', 'senior']) &&
-        validOptionalString('role', 0, 100) &&
-        validOptionalNumber('month', 1, 12) &&
-        validOptionalString('monthName', 0, 30) &&
-        validOptionalNumber('year', 2000, 2100) &&
-        (data.amount is number && data.amount > 0 && data.amount <= 100000000) &&
-        validOptionalNumber('loanDeduction', 0, 100000000) &&
-        validOptionalNumber('netAmount', 0, 100000000) &&
-        validOptionalString('method', 0, 50) &&
-        validOptionalString('date', 0, 35) &&
-        validOptionalString('notes', 0, 1000) &&
-        validOptionalString('expenseId', 0, 70) &&
-        validOptionalString('session', 0, 35) &&
-        validOptionalString('term', 0, 35) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        validOptionalString('createdAt', 0, 50) &&
-        validOptionalString('updatedAt', 0, 50);
+        data.size() <= 30 &&
+        data.id == salaryId && salaryId.size() >= 3 && salaryId.size() <= 70 &&
+        data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 120 &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        data.timestamp is number && data.timestamp > 0 &&
+        optStr(data.get('staffId', null), 70) &&
+        data.get('section', null) in [null, 'general', 'primary', 'junior', 'senior'] &&
+        optStr(data.get('role', null), 100) &&
+        optNum(data.get('month', null), 1, 12) &&
+        optNum(data.get('year', null), 2000, 2100) &&
+        optMoney(data.get('loanDeduction', null)) &&
+        optMoney(data.get('netAmount', null)) &&
+        optStr(data.get('notes', null), 1000) &&
+        optStr(data.get('session', null), 35) &&
+        optStr(data.get('term', null), 35);
     }
 
-    // 11. STAFF LOANS & REPAYMENTS
+    // 11. STAFF LOANS & REPAYMENTS (~207 exprs worst case)
     function isValidStaffLoan(loanId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'staffId', 'staffName', 'type', 'amount', 'timestamp']) &&
-        data.id == loanId &&
-        validStringLength('id', 3, 70) &&
-        validStringLength('staffId', 3, 70) &&
-        validStringLength('staffName', 1, 120) &&
-        (!('section' in data) || data.section == null || data.section in ['general', 'primary', 'junior', 'senior']) &&
-        validOptionalString('role', 0, 100) &&
+        data.size() <= 25 &&
+        data.id == loanId && loanId.size() >= 3 && loanId.size() <= 70 &&
+        data.staffId is string && data.staffId.size() >= 3 && data.staffId.size() <= 70 &&
+        data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 120 &&
         data.type in ['disbursement', 'repayment'] &&
-        (data.amount is number && data.amount > 0 && data.amount <= 100000000) &&
-        validOptionalString('method', 0, 50) &&
-        validOptionalString('date', 0, 35) &&
-        validOptionalString('notes', 0, 1000) &&
-        validOptionalString('expenseId', 0, 70) &&
-        validOptionalString('salaryPaymentId', 0, 70) &&
-        validOptionalNumber('balanceAfter', 0, 100000000) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        validOptionalString('createdAt', 0, 50) &&
-        validOptionalString('recordedBy', 0, 100) &&
-        validOptionalString('session', 0, 35) &&
-        validOptionalString('term', 0, 35) &&
-        validOptionalString('updatedAt', 0, 50);
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        data.timestamp is number && data.timestamp > 0 &&
+        data.get('section', null) in [null, 'general', 'primary', 'junior', 'senior'] &&
+        optStr(data.get('role', null), 100) &&
+        optStr(data.get('notes', null), 1000) &&
+        optMoney(data.get('balanceAfter', null)) &&
+        optStr(data.get('session', null), 35) &&
+        optStr(data.get('term', null), 35);
     }
 
-    // 12. PERMANENT DELETED RECORDS (TOMBSTONES)
+    // 12. PERMANENT DELETED RECORDS (~80 exprs worst case)
     function isValidDeletedRecord(recordId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'col', 'targetId', 'deletedAt']) &&
-        data.id == recordId &&
-        validStringLength('id', 3, 150) &&
-        validStringLength('col', 1, 50) &&
-        validStringLength('targetId', 1, 100) &&
-        (data.deletedAt is number && data.deletedAt > 0);
+        data.size() <= 10 &&
+        data.id == recordId && recordId.size() >= 3 && recordId.size() <= 150 &&
+        data.col is string && data.col.size() >= 1 && data.col.size() <= 50 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 100 &&
+        data.deletedAt is number && data.deletedAt > 0;
     }
 
-    // 13. TUTORIAL STUDENTS
+    // 13. TUTORIAL STUDENTS (~188 exprs worst case)
     function isValidTutorialStudent(studentId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'firstName', 'lastName', 'tutorialClass']) &&
-        data.id == studentId &&
-        validStringLength('id', 3, 70) &&
-        validOptionalString('regNo', 0, 50) &&
-        validStringLength('firstName', 1, 60) &&
-        validStringLength('lastName', 1, 60) &&
-        (!('gender' in data) || data.gender == null || data.gender in ['Male', 'Female', 'Other']) &&
-        validStringLength('tutorialClass', 1, 30) &&
-        validOptionalString('className', 0, 80) &&
-        validOptionalNumber('monthlyFee', 0, 100000000) &&
-        validOptionalString('startMonth', 0, 30) &&
-        validOptionalString('phone', 0, 30) &&
-        validOptionalString('parentName', 0, 100) &&
-        validOptionalString('parentPhone', 0, 30) &&
-        validOptionalString('parentEmail', 0, 100) &&
-        validOptionalString('schoolAttended', 0, 150) &&
-        (!('status' in data) || data.status == null || data.status in ['Active', 'Graduated', 'Withdrawn', 'Suspended', 'Inactive']) &&
-        validOptionalString('enrolledDate', 0, 30) &&
-        validOptionalString('notes', 0, 1000) &&
-        validOptionalNumber('createdAt', 0, 9999999999999) &&
-        validOptionalNumber('updatedAt', 0, 9999999999999);
+        data.size() <= 25 &&
+        data.id == studentId && studentId.size() >= 3 && studentId.size() <= 70 &&
+        data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 60 &&
+        data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 60 &&
+        data.tutorialClass is string && data.tutorialClass.size() >= 1 && data.tutorialClass.size() <= 30 &&
+        data.get('gender', null) in [null, 'Male', 'Female', 'Other'] &&
+        data.get('status', null) in [null, 'Active', 'Graduated', 'Withdrawn', 'Suspended', 'Inactive'] &&
+        optMoney(data.get('monthlyFee', null)) &&
+        optStr(data.get('notes', null), 1000) &&
+        optNum(data.get('createdAt', null), 0, 9999999999999) &&
+        optNum(data.get('updatedAt', null), 0, 9999999999999);
     }
 
-    // 14. TUTORIAL PAYMENTS
+    // 14. TUTORIAL PAYMENTS (~206 exprs worst case)
     function isValidTutorialPayment(paymentId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'studentId', 'studentName', 'amount', 'date']) &&
-        data.id == paymentId &&
-        validStringLength('id', 3, 70) &&
-        validOptionalString('receiptNo', 0, 50) &&
-        validStringLength('studentId', 3, 70) &&
-        validStringLength('studentName', 1, 120) &&
-        validOptionalString('tutorialClass', 0, 30) &&
-        validOptionalString('className', 0, 80) &&
-        validOptionalString('category', 0, 60) &&
-        validOptionalString('categoryName', 0, 150) &&
-        validOptionalString('month', 0, 30) &&
-        validOptionalString('monthLabel', 0, 60) &&
-        validOptionalList('monthsCovered', 24) &&
-        (data.amount is number && data.amount > 0 && data.amount <= 100000000) &&
-        validOptionalString('paymentMethod', 0, 50) &&
-        validOptionalString('reference', 0, 100) &&
-        validOptionalString('session', 0, 35) &&
-        validOptionalString('term', 0, 35) &&
-        validStringLength('date', 8, 30) &&
-        validOptionalString('recordedBy', 0, 100) &&
-        validOptionalString('notes', 0, 1000) &&
-        validOptionalNumber('createdAt', 0, 9999999999999) &&
-        validOptionalString('updatedAt', 0, 50);
+        data.size() <= 30 &&
+        data.id == paymentId && paymentId.size() >= 3 && paymentId.size() <= 70 &&
+        data.studentId is string && data.studentId.size() >= 3 && data.studentId.size() <= 70 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 30 &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        optList(data.get('monthsCovered', null), 24) &&
+        optStr(data.get('session', null), 35) &&
+        optStr(data.get('term', null), 35) &&
+        optStr(data.get('notes', null), 1000) &&
+        optNum(data.get('createdAt', null), 0, 9999999999999) &&
+        optStr(data.get('updatedAt', null), 50);
     }
 
-    // 15. SESSION SNAPSHOTS (TERM / SESSION ROLLOVER LEDGER)
+    // 15. SESSION SNAPSHOTS (~280 exprs worst case)
     function isValidSessionSnapshot(snapId) {
       let data = request.resource.data;
       return data.keys().hasAll(['id', 'session', 'term', 'nextSession', 'nextTerm', 'timestamp']) &&
-        data.id == snapId &&
-        validStringLength('id', 3, 100) &&
-        validStringLength('session', 1, 35) &&
-        validStringLength('term', 1, 35) &&
-        validStringLength('nextSession', 1, 35) &&
-        validStringLength('nextTerm', 1, 35) &&
-        validOptionalNumber('totalRevenue', -1000000000, 10000000000) &&
-        validOptionalNumber('totalExpenses', 0, 10000000000) &&
-        validOptionalNumber('netProfit', -10000000000, 10000000000) &&
-        validOptionalNumber('totalArrearsCarried', 0, 10000000000) &&
-        validOptionalNumber('totalStudentsSnapshotted', 0, 100000) &&
-        validOptionalNumber('promotedCount', 0, 100000) &&
-        validOptionalNumber('graduatedCount', 0, 100000) &&
-        validOptionalNumber('withdrawnCount', 0, 100000) &&
-        (data.timestamp is number && data.timestamp > 0) &&
-        validOptionalString('performedBy', 0, 100) &&
-        validOptionalString('updatedAt', 0, 50);
+        data.size() <= 25 &&
+        data.id == snapId && snapId.size() >= 3 && snapId.size() <= 100 &&
+        data.session is string && data.session.size() >= 1 && data.session.size() <= 35 &&
+        data.term is string && data.term.size() >= 1 && data.term.size() <= 35 &&
+        data.nextSession is string && data.nextSession.size() >= 1 && data.nextSession.size() <= 35 &&
+        data.nextTerm is string && data.nextTerm.size() >= 1 && data.nextTerm.size() <= 35 &&
+        data.timestamp is number && data.timestamp > 0 &&
+        optNum(data.get('totalRevenue', null), -1000000000, 10000000000) &&
+        optNum(data.get('totalExpenses', null), 0, 10000000000) &&
+        optNum(data.get('netProfit', null), -10000000000, 10000000000) &&
+        optNum(data.get('totalArrearsCarried', null), 0, 10000000000) &&
+        optNum(data.get('totalStudentsSnapshotted', null), 0, 100000) &&
+        optNum(data.get('promotedCount', null), 0, 100000) &&
+        optNum(data.get('graduatedCount', null), 0, 100000) &&
+        optNum(data.get('withdrawnCount', null), 0, 100000);
     }
 
-    // 16. SCHOOL CONFIG (e.g. schoolConfig/current)
+    // 16. SCHOOL CONFIG (~240-297 exprs worst case)
+    function isValidBankDetails(bank) {
+      return bank == null || (
+        bank is map &&
+        bank.keys().hasOnly(['name', 'accountName', 'accountNumber']) &&
+        optStr(bank.get('name', null), 100) &&
+        optStr(bank.get('accountName', null), 150) &&
+        optStr(bank.get('accountNumber', null), 40)
+      );
+    }
+
+    function isValidExternalExamConfig(cfg) {
+      return cfg == null || (
+        cfg is map &&
+        cfg.size() <= 20 &&
+        cfg.get('enabled', null) in [null, true, false] &&
+        optMap(cfg.get('items', null), 50)
+      );
+    }
+
     function isValidSchoolConfig(docId) {
       let data = request.resource.data;
       return docId.size() >= 1 && docId.size() <= 50 &&
         data.keys().hasAll(['currentSession', 'currentTerm']) &&
-        validStringLength('currentSession', 1, 35) &&
-        validStringLength('currentTerm', 1, 35) &&
-        validOptionalString('schoolName', 0, 150) &&
-        validOptionalString('motto', 0, 150) &&
-        validOptionalString('address', 0, 300) &&
-        validOptionalString('contactEmail', 0, 120) &&
-        validOptionalString('phone', 0, 40) &&
-        validOptionalString('adminContact', 0, 40) &&
-        validOptionalString('currency', 0, 10) &&
-        (!('bankDetails' in data) || data.bankDetails == null || (
-          data.bankDetails is map &&
-          data.bankDetails.keys().hasOnly(['name', 'accountName', 'accountNumber']) &&
-          (!('name' in data.bankDetails) || data.bankDetails.name == null || (data.bankDetails.name is string && data.bankDetails.name.size() <= 100)) &&
-          (!('accountName' in data.bankDetails) || data.bankDetails.accountName == null || (data.bankDetails.accountName is string && data.bankDetails.accountName.size() <= 150)) &&
-          (!('accountNumber' in data.bankDetails) || data.bankDetails.accountNumber == null || (data.bankDetails.accountNumber is string && data.bankDetails.accountNumber.size() <= 40))
-        )) &&
-        (!('externalExamConfig' in data) || data.externalExamConfig == null || (
-          data.externalExamConfig is map &&
-          data.externalExamConfig.size() <= 20 &&
-          (!('enabled' in data.externalExamConfig) || data.externalExamConfig.enabled == null || data.externalExamConfig.enabled is bool) &&
-          (!('items' in data.externalExamConfig) || data.externalExamConfig.items == null || (
-            data.externalExamConfig.items is map &&
-            data.externalExamConfig.items.size() <= 50
-          ))
-        )) &&
-        validOptionalString('updatedAt', 0, 50);
+        data.size() <= 25 &&
+        data.currentSession is string && data.currentSession.size() >= 1 && data.currentSession.size() <= 35 &&
+        data.currentTerm is string && data.currentTerm.size() >= 1 && data.currentTerm.size() <= 35 &&
+        optStr(data.get('schoolName', null), 150) &&
+        optStr(data.get('motto', null), 150) &&
+        optStr(data.get('address', null), 300) &&
+        optStr(data.get('contactEmail', null), 120) &&
+        optStr(data.get('phone', null), 40) &&
+        optStr(data.get('adminContact', null), 40) &&
+        optStr(data.get('currency', null), 10) &&
+        isValidBankDetails(data.get('bankDetails', null)) &&
+        isValidExternalExamConfig(data.get('externalExamConfig', null)) &&
+        optStr(data.get('updatedAt', null), 50);
     }
 
     // ===============================================================

@@ -667,7 +667,7 @@ window.RichVineFirebase = {
         const isRuleErr = e?.code === "permission-denied" || /permission/i.test(msg);
         const detail = ruleIssues.length
           ? `Field issue [${ruleIssues.join(", ")}]`
-          : `All student fields valid — publish firestore.rules v8 to Firebase Console (richvine-4696c)`;
+          : `All student fields valid — publish firestore.rules v9 to Firebase Console (richvine-4696c)`;
         window.RichVineApp.showToast(
           isRuleErr
             ? `⚠️ [v41] Cloud write rejected (${e?.code || "permission-denied"}): ${detail}.`
