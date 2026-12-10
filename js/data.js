@@ -947,7 +947,18 @@ class RichVineDB {
     const prev = db.students[idx];
     db.students[idx] = { ...prev, ...fields };
     if (fields.currentClass) {
-      db.students[idx].section = getSectionByClass(fields.currentClass)?.id || prev.section;
+      const normalizedClass = String(fields.currentClass).trim();
+      db.students[idx].currentClass = normalizedClass;
+      db.students[idx].class = normalizedClass;
+      db.students[idx].section = getSectionByClass(normalizedClass)?.id || prev.section || "junior";
+    }
+    if (!db.students[idx].enrolledDate || String(db.students[idx].enrolledDate).length < 8) {
+      db.students[idx].enrolledDate = prev.enrolledDate && String(prev.enrolledDate).length >= 8
+        ? prev.enrolledDate
+        : new Date().toISOString().split("T")[0];
+    }
+    if (db.students[idx].gender && !["Male", "Female", "Other"].includes(db.students[idx].gender)) {
+      db.students[idx].gender = "Male";
     }
     if (fields.hasOwnProperty("arrears") || fields.hasOwnProperty("openingArrears")) {
       const arrVal = Number(fields.openingArrears !== undefined ? fields.openingArrears : fields.arrears) || 0;
@@ -957,9 +968,13 @@ class RichVineDB {
     if (fields.hasOwnProperty("termFee")) {
       db.students[idx].termFee = Number(fields.termFee) || 0;
     }
+    const nowMs = Date.now();
+    db.students[idx]._pendingUpload = true;
+    db.students[idx]._localEditedAt = nowMs;
+    db.students[idx].updatedAt = new Date(nowMs).toISOString();
     this.recalculateAllStudentBalances(db);
     const log = this._buildLog("STUDENT_UPDATED",
-      `Updated record for ${db.students[idx].firstName} ${db.students[idx].lastName}`
+      `Updated record for ${db.students[idx].firstName} ${db.students[idx].lastName} (${db.students[idx].currentClass})`
     );
     db.auditLogs.unshift(log);
     this.save(db);

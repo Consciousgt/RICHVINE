@@ -80,6 +80,42 @@ window.RichVineFirebase = {
     return clean;
   },
 
+  _sanitizeStudentForCloud(student) {
+    const clean = this._sanitize(student);
+    delete clean._pendingUpload;
+    delete clean._cloudSynced;
+    delete clean._localEditedAt;
+    if (!clean.enrolledDate || String(clean.enrolledDate).length < 8) {
+      clean.enrolledDate = new Date().toISOString().split("T")[0];
+    }
+    if ("gender" in clean && !["Male", "Female", "Other"].includes(clean.gender)) {
+      delete clean.gender;
+    }
+    if ("status" in clean && !["Active", "Graduated", "Withdrawn", "Suspended", "Inactive"].includes(clean.status)) {
+      clean.status = "Active";
+    }
+    if (clean.currentClass) {
+      clean.currentClass = String(clean.currentClass).trim().slice(0, 50);
+      clean.class = clean.currentClass;
+    }
+    if ("section" in clean && !["primary", "junior", "senior"].includes(clean.section)) {
+      const sec = window.getSectionByClass ? window.getSectionByClass(clean.currentClass) : null;
+      clean.section = sec ? sec.id : "junior";
+    }
+    if (typeof clean.parentName === "string" && clean.parentName.length > 100) clean.parentName = clean.parentName.slice(0, 100);
+    if (typeof clean.parentPhone === "string" && clean.parentPhone.length > 30) clean.parentPhone = clean.parentPhone.slice(0, 30);
+    if (typeof clean.parentEmail === "string" && clean.parentEmail.length > 100) clean.parentEmail = clean.parentEmail.slice(0, 100);
+    if (typeof clean.address === "string" && clean.address.length > 250) clean.address = clean.address.slice(0, 250);
+    if (typeof clean.dob === "string" && clean.dob.length > 30) clean.dob = clean.dob.slice(0, 30);
+    if (clean.avatar && String(clean.avatar).length > 2900) {
+      delete clean.avatar;
+    }
+    clean.updatedAt = typeof clean.updatedAt === "string" && clean.updatedAt.length <= 50
+      ? clean.updatedAt
+      : new Date().toISOString();
+    return clean;
+  },
+
   _setSyncStatus(status, text) {
     const badge = document.getElementById("cloud-sync-badge");
     const textEl = document.getElementById("cloud-sync-text");
@@ -170,9 +206,10 @@ window.RichVineFirebase = {
         const needsUpload = item._pendingUpload === true || (isLegacyLocalCol && !item._cloudSynced && !tombstones[item.id] && !tombstones[`${colName}_${item.id}`]);
         if (needsUpload) {
           try {
-            const clean = this._sanitize(item);
+            const clean = colName === "students" ? this._sanitizeStudentForCloud(item) : this._sanitize(item);
             delete clean._pendingUpload;
             delete clean._cloudSynced;
+            delete clean._localEditedAt;
             await setDoc(doc(db, colName, item.id), clean, { merge: true });
             delete item._pendingUpload;
             item._cloudSynced = true;
@@ -306,22 +343,43 @@ window.RichVineFirebase = {
 
             if (cloudDocsMap.has(item.id)) {
               const cloudData = cloudDocsMap.get(item.id);
-              if (colName === "payments" && window.RichVineDB?.getPaymentBreakdown) {
-                const b = window.RichVineDB.getPaymentBreakdown(cloudData);
-                cloudData.termFeePaid = b.termFeePaid;
-                cloudData.arrearsDeducted = b.arrearsRecovered;
-                cloudData.otherFeesPaid = b.otherFeesPaid;
+              const localTs = Number(item._localEditedAt) || Date.parse(item.updatedAt || "") || 0;
+              const cloudTs = Number(cloudData._localEditedAt) || Date.parse(cloudData.updatedAt || "") || 0;
+              const localIsNewer = item._pendingUpload === true || (localTs > 0 && cloudTs > 0 && localTs > cloudTs);
+
+              if (localIsNewer) {
+                reconciledLocal.push(item);
+                try {
+                  const clean = colName === "students" ? this._sanitizeStudentForCloud(item) : this._sanitize(item);
+                  delete clean._pendingUpload;
+                  delete clean._cloudSynced;
+                  delete clean._localEditedAt;
+                  await setDoc(doc(db, colName, item.id), clean, { merge: true });
+                  delete item._pendingUpload;
+                  item._cloudSynced = true;
+                  changed = true;
+                } catch (upErr) {
+                  item._pendingUpload = true;
+                }
+              } else {
+                if (colName === "payments" && window.RichVineDB?.getPaymentBreakdown) {
+                  const b = window.RichVineDB.getPaymentBreakdown(cloudData);
+                  cloudData.termFeePaid = b.termFeePaid;
+                  cloudData.arrearsDeducted = b.arrearsRecovered;
+                  cloudData.otherFeesPaid = b.otherFeesPaid;
+                }
+                reconciledLocal.push({ ...item, ...cloudData, _cloudSynced: true });
               }
-              reconciledLocal.push({ ...item, ...cloudData, _cloudSynced: true });
               cloudDocsMap.delete(item.id);
             } else {
               // Non-tombstoned local record not yet in Firestore: keep it intact and upload to Cloud
               // (never destructively wipe un-deleted local records when a Firestore collection is empty or stale)
               reconciledLocal.push(item);
               try {
-                const clean = this._sanitize(item);
+                const clean = colName === "students" ? this._sanitizeStudentForCloud(item) : this._sanitize(item);
                 delete clean._pendingUpload;
                 delete clean._cloudSynced;
+                delete clean._localEditedAt;
                 await setDoc(doc(db, colName, item.id), clean, { merge: true });
                 delete item._pendingUpload;
                 item._cloudSynced = true;
@@ -395,13 +453,25 @@ window.RichVineFirebase = {
   async saveStudent(student) {
     try {
       if (!student || !student.id) return;
-      const clean = this._sanitize(student);
-      clean.updatedAt = new Date().toISOString();
+      const clean = this._sanitizeStudentForCloud(student);
       await setDoc(doc(db, "students", student.id), clean, { merge: true });
+      const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
+      const target = localDb?.students?.find(s => s.id === student.id);
+      if (target) {
+        delete target._pendingUpload;
+        target._cloudSynced = true;
+        window.RichVineDB.save(localDb);
+      }
       this._setSyncStatus("synced", "Cloud Synced");
       console.log("[Firebase] Student synced to cloud:", student.id);
     } catch (e) {
       console.warn("[Firebase] saveStudent failed:", e.message);
+      const localDb = window.RichVineDB ? window.RichVineDB.get() : null;
+      const target = localDb?.students?.find(s => s.id === student?.id);
+      if (target) {
+        target._pendingUpload = true;
+        window.RichVineDB.save(localDb);
+      }
       this._setSyncStatus("error", "Sync Pending");
     }
   },
@@ -803,8 +873,7 @@ window.RichVineFirebase = {
         const nowIso = new Date().toISOString();
         chunk.forEach(student => {
           if (!student || !student.id) return;
-          const clean = this._sanitize(student);
-          delete clean._pendingUpload;
+          const clean = this._sanitizeStudentForCloud(student);
           clean.updatedAt = nowIso;
           batch.set(doc(db, "students", student.id), clean, { merge: true });
         });
@@ -920,8 +989,18 @@ window.RichVineFirebase = {
             localDb.students.unshift(data);
             changed = true;
           } else {
-            localDb.students[idx] = { ...localDb.students[idx], ...data };
-            changed = true;
+            const existing = localDb.students[idx];
+            const localTs = Number(existing._localEditedAt) || Date.parse(existing.updatedAt || "") || 0;
+            const cloudTs = Number(data._localEditedAt) || Date.parse(data.updatedAt || "") || 0;
+            if (existing._pendingUpload === true || (localTs > 0 && cloudTs > 0 && localTs > cloudTs)) {
+              // Preserve newer local edit and push it instead of letting stale cloud snapshot revert it
+              if (!change.doc.metadata?.hasPendingWrites) {
+                this.saveStudent(existing);
+              }
+            } else {
+              localDb.students[idx] = { ...existing, ...data, _cloudSynced: true };
+              changed = true;
+            }
           }
         } else if (change.type === "removed") {
           localDb.students = (localDb.students || []).filter(s => s.id !== data.id);

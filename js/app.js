@@ -3749,6 +3749,8 @@ const RichVineApp = (() => {
     // Populate class dropdown
     const classSel = form.querySelector('#edit-s-class');
     classSel.innerHTML = '';
+    const rawCurrentClass = String(s.currentClass || s.class || '').trim();
+    let matchedClass = false;
     const sections = window.SCHOOL_SECTIONS || {};
     for (const [, sec] of Object.entries(sections)) {
       const group = document.createElement('optgroup');
@@ -3756,10 +3758,20 @@ const RichVineApp = (() => {
       sec.classes.forEach(cls => {
         const opt = document.createElement('option');
         opt.value = cls; opt.textContent = cls;
-        if (cls === s.currentClass) opt.selected = true;
+        if (cls === rawCurrentClass || cls.toLowerCase() === rawCurrentClass.toLowerCase()) {
+          opt.selected = true;
+          matchedClass = true;
+        }
         group.appendChild(opt);
       });
       classSel.appendChild(group);
+    }
+    if (rawCurrentClass && !matchedClass) {
+      const customOpt = document.createElement('option');
+      customOpt.value = rawCurrentClass;
+      customOpt.textContent = rawCurrentClass;
+      customOpt.selected = true;
+      classSel.insertBefore(customOpt, classSel.firstChild);
     }
     // Term fee & opening arrears scoped to current billing cycle
     const currentBal = RichVineDB.getStudentBalance(studentId);
@@ -3812,13 +3824,15 @@ const RichVineApp = (() => {
     if (!fields.firstName || !fields.lastName || !fields.currentClass) {
       return showAlert('First name, last name, and class are required.');
     }
-    RichVineDB.updateStudent(id, fields);
+    const updatedStudent = RichVineDB.updateStudent(id, fields);
     closeModal('modal-edit-student');
+    if (typeof loadFeeNoticesTab === 'function') { try { loadFeeNoticesTab(); } catch (_) {} }
+    renderFeeNoticeRoster();
     loadLearnersTab();
     loadDashboard();
     loadOverviewTab();
     loadClassHub();
-    showToast(`✓ Profile updated for ${fields.firstName} ${fields.lastName}`, 'success');
+    showToast(`✓ Profile updated for ${fields.firstName} ${fields.lastName} (${updatedStudent ? updatedStudent.currentClass : fields.currentClass})`, 'success');
   }
 
   // ── EDIT PAYMENT MODAL ─────────────────────────────────────────────────
