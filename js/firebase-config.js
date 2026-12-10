@@ -102,7 +102,7 @@ window.RichVineFirebase = {
     }
 
     if ("gender" in clean && !["Male", "Female", "Other"].includes(clean.gender)) {
-      delete clean.gender;
+      clean.gender = deleteField();
     }
     if ("status" in clean && !["Active", "Graduated", "Withdrawn", "Suspended", "Inactive"].includes(clean.status)) {
       clean.status = "Active";
@@ -600,10 +600,10 @@ window.RichVineFirebase = {
         const isRuleErr = e?.code === "permission-denied" || /permission/i.test(msg);
         window.RichVineApp.showToast(
           isRuleErr
-            ? "⚠️ Saved locally ONLY: Firebase rejected the cloud write (deploy latest firestore.rules v7 to Firebase Console)."
+            ? `⚠️ Saved locally ONLY: Firebase rejected the cloud write (${e?.code || "permission-denied"}). Publish firestore.rules v7 in Firebase Console for richvine-4696c.`
             : `⚠️ Cloud sync pending for ${student?.firstName || "learner"}: ${msg || "Check internet connection"}`,
           "warning",
-          6500
+          7000
         );
       }
       return { ok: false, error: e?.message || "Sync failed", code: e?.code };
