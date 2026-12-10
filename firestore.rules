@@ -1,10 +1,14 @@
 rules_version = '2';
 
 // ===============================================================
-// RichVine College - Cloud Firestore Security Rules v6
+// RichVine College - Cloud Firestore Security Rules v7
 // Firebase Project: richvine-4696c
 // Academic Session: 2026/2027
 // Last Updated: 2026-12-10
+// Changelog v7:
+//   - Added optional `externalExamOverrides` map validation (<= 30 keys) to
+//     `isValidStudent(studentId)` for per-learner external exam fee discounts
+//     and overrides on `students/{studentId}` create and update.
 // Changelog v6:
 //   - Added optional `externalExamConfig` validation to `isValidSchoolConfig(docId)`
 //     for `schoolConfig/current` supporting Primary/Basic 6, JSS 3, and SSS 3
@@ -163,6 +167,7 @@ service cloud.firestore {
         validOptionalList('currentTermUniqueItems', 50) &&
         validOptionalNumber('nextTermFee', 0, 100000000) &&
         validOptionalList('nextTermUniqueItems', 50) &&
+        (!('externalExamOverrides' in data) || data.externalExamOverrides == null || (data.externalExamOverrides is map && data.externalExamOverrides.keys().size() <= 30)) &&
         validOptionalString('graduatedSession', 0, 35) &&
         validOptionalString('graduatedTerm', 0, 35) &&
         validOptionalString('graduatedClass', 0, 50) &&

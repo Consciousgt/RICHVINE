@@ -1332,6 +1332,191 @@ const RichVineApp = (() => {
     saveExternalExamConfig(true);
   }
 
+  // Per-Learner External Exam Bill & Discount Override Modal
+  function _resolveStudentExamItemStatus(student, cat, examSchedMap, studentPayments) {
+    const cfgItem = examSchedMap[cat.id];
+    const defaultAmt = cfgItem ? (Number(cfgItem.amount) || 0) : (Number(cat.defaultAmount) || 0);
+    const overrides = (student && student.externalExamOverrides && typeof student.externalExamOverrides === "object")
+      ? student.externalExamOverrides
+      : {};
+    const rawOv = overrides[cat.id];
+    const hasOverride = rawOv !== undefined && rawOv !== null && rawOv !== "" && Number(rawOv) >= 0;
+    const expectedAmt = hasOverride ? Math.max(0, Number(rawOv) || 0) : defaultAmt;
+    const isDiscounted = hasOverride && expectedAmt < defaultAmt;
+    const isWaived = hasOverride && expectedAmt === 0 && defaultAmt > 0;
+    const totalPaidForCat = RichVineDB.getStudentCatPaidTotal(studentPayments, cat);
+    const isPaid = totalPaidForCat > 0;
+    const isCleared = expectedAmt > 0 ? (totalPaidForCat >= expectedAmt) : isWaived || isPaid;
+    const balRemaining = Math.max(0, Math.round((expectedAmt - totalPaidForCat) * 100) / 100);
+    return {
+      defaultAmt,
+      expectedAmt,
+      hasOverride,
+      isDiscounted,
+      isWaived,
+      totalPaidForCat,
+      isPaid,
+      isCleared,
+      balRemaining
+    };
+  }
+
+  function openStudentExamFeesModal(studentId) {
+    var student = RichVineDB.getStudentById(studentId);
+    if (!student) return showAlert('Learner not found.', 'error');
+    var sName = (student.firstName ? (student.firstName + ' ' + (student.lastName || '')) : (student.name || 'Learner')).trim();
+    var sClass = student.currentClass || student.class || 'Unassigned';
+
+    _setVal('sef-student-id', student.id);
+    _setText('sef-student-meta', sName + ' (' + (student.regNo || student.id) + ') • ' + sClass);
+
+    var container = document.getElementById('sef-items-container');
+    if (!container) return;
+
+    var schedule = RichVineDB.getExternalExamSchedule ? RichVineDB.getExternalExamSchedule(sClass) : [];
+    var enabledItems = schedule.filter(function(it) { return it.enabled; });
+    if (!enabledItems.length) {
+      container.innerHTML = '<div style="text-align:center;padding:18px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;color:#64748b;font-size:12.5px">No external exam fees are enabled for <b>' + _escapeAttr(sClass) + '</b>. Only Primary 6 / Basic 6, JSS 3, and SSS 3 carry external exam schedules.</div>';
+      _updateStudentExamModalSummary();
+      openModal('modal-student-exam-fees');
+      return;
+    }
+
+    var payments = RichVineDB.getPayments({ studentId: student.id });
+    var overrides = (student.externalExamOverrides && typeof student.externalExamOverrides === 'object') ? student.externalExamOverrides : {};
+
+    container.innerHTML = enabledItems.map(function(item) {
+      var defAmt = Number(item.amount) || 0;
+      var rawOv = overrides[item.id];
+      var hasOv = rawOv !== undefined && rawOv !== null && rawOv !== '' && Number(rawOv) >= 0;
+      var curAmt = hasOv ? Math.max(0, Number(rawOv) || 0) : defAmt;
+      var paid = RichVineDB.getStudentCatPaidTotal(payments, { id: item.id, name: item.name });
+      var rem = Math.max(0, Math.round((curAmt - paid) * 100) / 100);
+
+      return '<div class="sef-item-row" data-cat-id="' + item.id + '" data-default-amt="' + defAmt + '" data-paid-amt="' + paid + '" style="background:#fff;border:1px solid #fde68a;border-radius:8px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">' +
+        '<div style="flex:2;min-width:190px">' +
+          '<div style="font-size:12.5px;font-weight:700;color:#0f172a">' + _escapeAttr(item.name) + '</div>' +
+          '<div style="font-size:11px;color:#64748b;margin-top:2px">' +
+            'Class Default: <b>\u20a6' + formatAmount(defAmt, true) + '</b> &bull; Paid: <b style="color:#059669">\u20a6' + formatAmount(paid, true) + '</b>' +
+            ' &bull; <span class="sef-rem-badge" style="font-weight:700;color:' + (rem > 0 ? '#b91c1c' : '#15803d') + '">' +
+              (rem > 0 ? ('Due: \u20a6' + formatAmount(rem, true)) : 'Cleared') +
+            '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+          '<div style="display:flex;align-items:center;gap:4px">' +
+            '<span style="font-size:12px;font-weight:700;color:#64748b">\u20a6</span>' +
+            '<input type="number" class="form-control sef-amt-input" data-cat-id="' + item.id + '" value="' + curAmt + '" min="0" step="500" style="width:110px;padding:4px 8px;font-size:12.5px;font-weight:800;text-align:right;border:1.5px solid #f59e0b" oninput="RichVineApp.onStudentExamOverrideInput(\'' + item.id + '\')">' +
+          '</div>' +
+          '<button type="button" class="btn-sm" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer" onclick="RichVineApp.waiveStudentExamItem(\'' + item.id + '\')" title="Waive to \u20a60">Waive</button>' +
+          '<button type="button" class="btn-sm" style="background:#f8fafc;color:#475569;border:1px solid #cbd5e1;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:600;cursor:pointer" onclick="RichVineApp.resetStudentExamItem(\'' + item.id + '\')" title="Reset to class rate">Default</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    _updateStudentExamModalSummary();
+    openModal('modal-student-exam-fees');
+  }
+
+  function onStudentExamOverrideInput(catId) {
+    var row = document.querySelector('.sef-item-row[data-cat-id="' + catId + '"]');
+    if (!row) return;
+    var input = row.querySelector('.sef-amt-input');
+    var paid = Number(row.getAttribute('data-paid-amt')) || 0;
+    var val = Math.max(0, parseFloat(input?.value || '0') || 0);
+    var rem = Math.max(0, Math.round((val - paid) * 100) / 100);
+    var badge = row.querySelector('.sef-rem-badge');
+    if (badge) {
+      badge.style.color = rem > 0 ? '#b91c1c' : '#15803d';
+      badge.textContent = rem > 0 ? ('Due: \u20a6' + formatAmount(rem, true)) : 'Cleared';
+    }
+    _updateStudentExamModalSummary();
+  }
+
+  function waiveStudentExamItem(catId) {
+    var inp = document.querySelector('.sef-amt-input[data-cat-id="' + catId + '"]');
+    if (inp) {
+      inp.value = 0;
+      onStudentExamOverrideInput(catId);
+    }
+  }
+
+  function resetStudentExamItem(catId) {
+    var row = document.querySelector('.sef-item-row[data-cat-id="' + catId + '"]');
+    var inp = row ? row.querySelector('.sef-amt-input') : null;
+    if (row && inp) {
+      inp.value = Number(row.getAttribute('data-default-amt')) || 0;
+      onStudentExamOverrideInput(catId);
+    }
+  }
+
+  function resetAllStudentExamItems() {
+    document.querySelectorAll('.sef-item-row').forEach(function(row) {
+      var catId = row.getAttribute('data-cat-id');
+      if (catId) resetStudentExamItem(catId);
+    });
+  }
+
+  function _updateStudentExamModalSummary() {
+    var totalDue = 0;
+    var discountedCount = 0;
+    document.querySelectorAll('.sef-item-row').forEach(function(row) {
+      var defAmt = Number(row.getAttribute('data-default-amt')) || 0;
+      var paid = Number(row.getAttribute('data-paid-amt')) || 0;
+      var inp = row.querySelector('.sef-amt-input');
+      var curAmt = Math.max(0, parseFloat(inp?.value || '0') || 0);
+      if (curAmt < defAmt) discountedCount++;
+      totalDue += Math.max(0, Math.round((curAmt - paid) * 100) / 100);
+    });
+    var sumEl = document.getElementById('sef-summary');
+    if (sumEl) {
+      sumEl.innerHTML =
+        '<span>Total Unpaid Exam Bill Remaining' + (discountedCount > 0 ? ' (' + discountedCount + ' discounted/waived)' : '') + ':</span>' +
+        '<span style="font-size:15px;font-weight:900">\u20a6' + formatAmount(totalDue, true) + '</span>';
+    }
+  }
+
+  function saveStudentExamFees() {
+    var studentId = document.getElementById('sef-student-id')?.value || '';
+    var student = RichVineDB.getStudentById(studentId);
+    if (!student) return showAlert('Learner not found.', 'error');
+
+    var overrides = Object.assign({}, (student.externalExamOverrides && typeof student.externalExamOverrides === 'object') ? student.externalExamOverrides : {});
+    document.querySelectorAll('.sef-item-row').forEach(function(row) {
+      var catId = row.getAttribute('data-cat-id');
+      var defAmt = Number(row.getAttribute('data-default-amt')) || 0;
+      var inp = row.querySelector('.sef-amt-input');
+      var val = Math.max(0, parseFloat(inp?.value || '0') || 0);
+      if (!catId) return;
+      if (val === defAmt) {
+        // Use -1 sentinel so { merge: true } in Firestore clears any previous override back to default
+        overrides[catId] = -1;
+      } else {
+        overrides[catId] = val;
+      }
+    });
+
+    RichVineDB.updateStudent(studentId, { externalExamOverrides: overrides });
+    closeModal('modal-student-exam-fees');
+    renderFeeNoticeRoster();
+
+    // Refresh open profile or payment checklist if currently open for same learner
+    var profNameEl = document.getElementById('profile-name');
+    var profModal = document.getElementById('modal-student-profile');
+    if (profModal && !profModal.classList.contains('hidden') && profNameEl) {
+      openStudentProfile(studentId);
+    }
+    var payModal = document.getElementById('modal-record-payment');
+    var payStudentId = document.getElementById('pay-student-id')?.value || '';
+    if (payModal && !payModal.classList.contains('hidden') && payStudentId === studentId) {
+      var updatedStudent = RichVineDB.getStudentById(studentId);
+      if (updatedStudent) _renderPayModalClassFees(updatedStudent);
+    }
+
+    var sName = (student.firstName ? (student.firstName + ' ' + (student.lastName || '')) : (student.name || 'Learner')).trim();
+    showToast('Saved external exam bill & discount rates for ' + sName + '.', 'success');
+  }
+
   // Interactive Learner Next Term Fees Worksheet
   function renderFeeNoticeRoster() {
     var tbody = document.getElementById('fn-roster-tbody');
@@ -1416,16 +1601,21 @@ const RichVineApp = (() => {
 
       var totalRow = nextFee + additionalTotal + uniqueTotal + examsTotal + arrears;
 
+      var hasDiscount = unpaidExams.some(function(it) { return it.isDiscounted; });
       var examCellHtml = '';
       if (unpaidExams.length > 0) {
         examCellHtml = '<div style="margin-top:4px">' +
-          '<span style="display:inline-flex;align-items:center;gap:4px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:2px 7px;font-size:10.5px;font-weight:700" title="' + _escapeAttr(examNamesPreview) + '">' +
-            '<i class="fas fa-graduation-cap"></i> ' + unpaidExams.length + ' Unpaid Exam' + (unpaidExams.length === 1 ? '' : 's') + ' &bull; \u20a6' + formatAmount(examsTotal, false) +
-          '</span>' +
+          '<button type="button" class="btn-sm" onclick="RichVineApp.openStudentExamFeesModal(\'' + s.id + '\')" style="display:inline-flex;align-items:center;gap:4px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:3px 7px;font-size:10.5px;font-weight:700;cursor:pointer" title="Click to edit external exam fee / apply discount: ' + _escapeAttr(examNamesPreview) + '">' +
+            '<i class="fas fa-graduation-cap"></i> ' + unpaidExams.length + ' Unpaid Exam' + (unpaidExams.length === 1 ? '' : 's') + ' &bull; \u20a6' + formatAmount(examsTotal, false) + (hasDiscount ? ' <span style="background:#b45309;color:#fff;padding:0 4px;border-radius:3px;font-size:9px">DISC</span>' : '') + ' <i class="fas fa-pen" style="font-size:9px;opacity:.75"></i>' +
+          '</button>' +
           '<div style="font-size:10px;color:#b45309;margin-top:2px;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escapeAttr(unpaidExams.map(function(it){return it.name;}).join(', ')) + '</div>' +
         '</div>';
       } else if (includeExams && isExamClass) {
-        examCellHtml = '<div style="margin-top:4px;font-size:10px;color:#15803d;font-weight:700"><i class="fas fa-check-circle"></i> Exam Fees Paid</div>';
+        examCellHtml = '<div style="margin-top:4px">' +
+          '<button type="button" class="btn-sm" onclick="RichVineApp.openStudentExamFeesModal(\'' + s.id + '\')" style="display:inline-flex;align-items:center;gap:4px;background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;border-radius:6px;padding:2px 7px;font-size:10px;font-weight:700;cursor:pointer" title="All exam fees paid or waived. Click to edit or adjust discount.">' +
+            '<i class="fas fa-check-circle"></i> Exam Fees Paid <i class="fas fa-pen" style="font-size:9px;opacity:.7"></i>' +
+          '</button>' +
+        '</div>';
       }
 
       var uniqueCellHtml = (uniqueItems.length
@@ -2407,37 +2597,38 @@ const RichVineApp = (() => {
 
       if (isSS3 || isJSS3 || isPrimary6) {
         let scheduleItems = specialCats.map(cat => {
-          const cfgItem = examScheduleMap[cat.id];
-          const expectedAmt = cfgItem ? cfgItem.amount : (Number(cat.defaultAmount) || 0);
-          const totalPaidForCat = RichVineDB.getStudentCatPaidTotal(payments, cat);
-          const isPaid = totalPaidForCat > 0;
-          const isCleared = expectedAmt > 0 ? (totalPaidForCat >= expectedAmt) : isPaid;
-          const priceLabel = expectedAmt > 0 ? `₦${expectedAmt.toLocaleString()}` : 'Optional/Flexible';
+          const st = _resolveStudentExamItemStatus(student, cat, examScheduleMap, payments);
+          const priceLabel = st.isWaived
+            ? `<s>₦${st.defaultAmt.toLocaleString()}</s> <b style="color:#047857">Waived (₦0)</b>`
+            : st.isDiscounted
+              ? `<s>₦${st.defaultAmt.toLocaleString()}</s> <b style="color:#b45309">₦${st.expectedAmt.toLocaleString()} (Discounted)</b>`
+              : (st.expectedAmt > 0 ? `₦${st.expectedAmt.toLocaleString()}` : 'Optional/Flexible');
 
           let statusBadge = '';
           let bg = '#f8fafc';
           let border = '#e2e8f0';
           let icon = '<i class="fas fa-clock text-slate-400" style="color:#94a3b8"></i>';
 
-          if (isCleared) {
+          if (st.isCleared) {
             bg = '#ecfdf5';
             border = '#a7f3d0';
             icon = '<i class="fas fa-check-circle text-emerald-600" style="color:#10b981"></i>';
-            statusBadge = `<span style="font-weight:700;color:#047857">✓ Paid ₦${formatAmount(totalPaidForCat, true)}</span>`;
-          } else if (isPaid && expectedAmt > 0) {
+            statusBadge = st.isWaived && st.totalPaidForCat === 0
+              ? `<span style="font-weight:700;color:#047857">✓ Waived</span>`
+              : `<span style="font-weight:700;color:#047857">✓ Paid ₦${formatAmount(st.totalPaidForCat, true)}</span>`;
+          } else if (st.isPaid && st.expectedAmt > 0) {
             bg = '#fffbeb';
             border = '#fde68a';
             icon = '<i class="fas fa-adjust text-amber-500" style="color:#f59e0b"></i>';
-            const balRemaining = expectedAmt - totalPaidForCat;
-            statusBadge = `<span style="font-weight:700;color:#b45309">₦${formatAmount(totalPaidForCat, true)} (Bal: ₦${formatAmount(balRemaining, true)})</span>`;
+            statusBadge = `<span style="font-weight:700;color:#b45309">₦${formatAmount(st.totalPaidForCat, true)} (Bal: ₦${formatAmount(st.balRemaining, true)})</span>`;
           } else {
             statusBadge = `<span style="font-weight:700;color:#b91c1c">Pending</span>`;
           }
 
-          const btnLabel = isCleared ? 'Add More' : (isPaid ? 'Pay Bal' : 'Pay Now');
+          const btnLabel = st.isCleared ? 'Add More' : (st.isPaid ? 'Pay Bal' : 'Pay Now');
 
           return `
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:${bg};border:1px solid ${border};border-radius:8px;font-size:12.5px;margin-bottom:6px">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:${bg};border:1px solid ${border};border-radius:8px;font-size:12.5px;margin-bottom:6px;flex-wrap:wrap;gap:6px">
               <div style="display:flex;align-items:center;gap:8px">
                 ${icon}
                 <span style="font-weight:600;color:#1e293b">${cat.name}</span>
@@ -2445,18 +2636,20 @@ const RichVineApp = (() => {
               </div>
               <div style="display:flex;align-items:center;gap:10px">
                 ${statusBadge}
-                <button type="button" class="btn-sm" style="padding:3px 10px;font-size:11px;background:#0284c7;color:#fff;border:none;border-radius:6px;cursor:pointer" onclick="RichVineApp.closeModal('modal-student-profile'); RichVineApp.openRecordPayment('${student.id}'); setTimeout(() => RichVineApp.quickSelectPaymentCategory('${cat.id}'), 100);">${btnLabel}</button>
+                <button type="button" class="btn-sm" style="padding:3px 10px;font-size:11px;background:#0284c7;color:#fff;border:none;border-radius:6px;cursor:pointer" onclick="RichVineApp.closeModal('modal-student-profile'); RichVineApp.openRecordPayment('${student.id}'); setTimeout(() => RichVineApp.quickSelectPaymentCategory('${cat.id}', ${st.balRemaining > 0 ? st.balRemaining : st.expectedAmt}), 100);">${btnLabel}</button>
               </div>
             </div>`;
         }).join("");
 
         profileScheduleEl.innerHTML = `
           <div style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
               <h4 style="font-size:13px;font-weight:700;color:#0369a1;margin:0">
                 <i class="fas fa-tasks mr-1"></i> ${isSS3 ? 'SSS 3 Examination &amp; Logistics Fees Checklist' : (isJSS3 ? 'JSS 3 BECE Examination &amp; Lesson Checklist' : 'Basic 6 / Primary 6 Examination Checklist')}
               </h4>
-              <span style="font-size:11px;color:#64748b">Direct Payment Action</span>
+              <button type="button" class="btn-sm" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer" onclick="RichVineApp.openStudentExamFeesModal('${student.id}')">
+                <i class="fas fa-tags"></i> Edit / Discount Exam Fees
+              </button>
             </div>
             ${scheduleItems}
           </div>`;
@@ -3142,6 +3335,40 @@ const RichVineApp = (() => {
     }
 
     // Class Fee Schedule & Payment Checklist for Basic 6 / Primary 6, JSS 3, and SSS 3
+    _renderPayModalClassFees(student);
+
+    const form = document.getElementById("payment-form");
+    if (form) form.reset();
+    document.getElementById("pay-student-id").value = studentId;
+
+    // Reset items container and add initial row
+    const itemsContainer = document.getElementById("payment-items-container");
+    if (itemsContainer) {
+      itemsContainer.innerHTML = "";
+      const isDayCare = /day\s*care|creche/i.test(student.currentClass);
+      addPaymentItemRow({ category: isDayCare ? "daycare_fee" : "school_fees" });
+    }
+
+    const cfg = RichVineDB.getConfig() || {};
+    const termSel = document.getElementById("pay-term");
+    if (termSel && cfg.currentTerm) termSel.value = cfg.currentTerm;
+    const sessSel = document.getElementById("pay-session");
+    if (sessSel) {
+      const sessions = RichVineDB.getAvailableSessions ? RichVineDB.getAvailableSessions() : [cfg.currentSession || "2026/2027"];
+      sessSel.innerHTML = [...new Set([cfg.currentSession || "2026/2027", ...sessions])].filter(s => s !== "All")
+        .map(s => `<option value="${s}">${s}</option>`).join("");
+      sessSel.value = cfg.currentSession || "2026/2027";
+    }
+    const dateEl = document.getElementById("pay-date");
+    if (dateEl) dateEl.value = new Date().toISOString().split("T")[0];
+
+    updatePaymentItemsSummary();
+    openModal("modal-record-payment");
+  }
+
+  function _renderPayModalClassFees(student) {
+    if (!student) return;
+    const studentId = student.id;
     const classFeesContainer = document.getElementById("pay-modal-class-fees");
     if (classFeesContainer) {
       const isPrimary6 = /primary\s*6|basic\s*6/i.test(student.currentClass);
@@ -3156,34 +3383,36 @@ const RichVineApp = (() => {
 
       if (isSS3 || isJSS3 || isPrimary6) {
         let itemsHtml = specialCats.map(cat => {
-          const expectedAmt = payExamMap[cat.id] ? payExamMap[cat.id].amount : (Number(cat.defaultAmount) || 0);
-          const totalPaidForCat = RichVineDB.getStudentCatPaidTotal(studentPayments, cat);
-          const isPaid = totalPaidForCat > 0;
-          const isCleared = expectedAmt > 0 ? (totalPaidForCat >= expectedAmt) : isPaid;
-          const priceLabel = expectedAmt > 0 ? `₦${expectedAmt.toLocaleString()}` : 'Optional/Flexible';
+          const st = _resolveStudentExamItemStatus(student, cat, payExamMap, studentPayments);
+          const priceLabel = st.isWaived
+            ? `<s>₦${st.defaultAmt.toLocaleString()}</s> <b style="color:#047857">Waived (₦0)</b>`
+            : st.isDiscounted
+              ? `<s>₦${st.defaultAmt.toLocaleString()}</s> <b style="color:#b45309">₦${st.expectedAmt.toLocaleString()} Disc.</b>`
+              : (st.expectedAmt > 0 ? `₦${st.expectedAmt.toLocaleString()}` : 'Optional/Flexible');
 
           let statusBadge = '';
           let bg = '#fff';
           let border = '#e2e8f0';
           let icon = '<i class="fas fa-circle-notch text-slate-400" style="color:#94a3b8"></i>';
 
-          if (isCleared) {
+          if (st.isCleared) {
             bg = '#ecfdf5';
             border = '#a7f3d0';
             icon = '<i class="fas fa-check-circle" style="color:#059669"></i>';
-            statusBadge = `<span style="font-weight:700;color:#059669">✓ Paid ₦${formatAmount(totalPaidForCat, true)}</span>`;
-          } else if (isPaid && expectedAmt > 0) {
+            statusBadge = st.isWaived && st.totalPaidForCat === 0
+              ? `<span style="font-weight:700;color:#059669">✓ Waived</span>`
+              : `<span style="font-weight:700;color:#059669">✓ Paid ₦${formatAmount(st.totalPaidForCat, true)}</span>`;
+          } else if (st.isPaid && st.expectedAmt > 0) {
             bg = '#fffbeb';
             border = '#fde68a';
             icon = '<i class="fas fa-adjust" style="color:#d97706"></i>';
-            const balRemaining = expectedAmt - totalPaidForCat;
-            statusBadge = `<span style="font-weight:700;color:#b45309">₦${formatAmount(totalPaidForCat, true)} (Bal: ₦${formatAmount(balRemaining, true)})</span>`;
+            statusBadge = `<span style="font-weight:700;color:#b45309">₦${formatAmount(st.totalPaidForCat, true)} (Bal: ₦${formatAmount(st.balRemaining, true)})</span>`;
           } else {
             statusBadge = `<span style="font-weight:700;color:#dc2626">Pending</span>`;
           }
 
           return `
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:${bg};border:1px solid ${border};border-radius:8px;font-size:12px;margin-bottom:5px">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:${bg};border:1px solid ${border};border-radius:8px;font-size:12px;margin-bottom:5px;flex-wrap:wrap;gap:6px">
               <div style="display:flex;align-items:center;gap:6px">
                 <span style="font-size:13px">${icon}</span>
                 <span style="font-weight:600;color:#1e293b">${cat.name}</span>
@@ -3191,18 +3420,20 @@ const RichVineApp = (() => {
               </div>
               <div style="display:flex;align-items:center;gap:8px">
                 ${statusBadge}
-                <button type="button" class="btn-sm" style="padding:2px 8px;font-size:10.5px;background:#0284c7;color:#fff;border:none;border-radius:5px;cursor:pointer" onclick="RichVineApp.quickSelectPaymentCategory('${cat.id}')">Select</button>
+                <button type="button" class="btn-sm" style="padding:2px 8px;font-size:10.5px;background:#0284c7;color:#fff;border:none;border-radius:5px;cursor:pointer" onclick="RichVineApp.quickSelectPaymentCategory('${cat.id}', ${st.balRemaining > 0 ? st.balRemaining : st.expectedAmt})">Select</button>
               </div>
             </div>`;
         }).join("");
 
         classFeesContainer.innerHTML = `
           <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px">
               <span style="font-size:11.5px;font-weight:700;color:#0369a1;text-transform:uppercase;letter-spacing:.5px">
                 <i class="fas fa-clipboard-list mr-1"></i> ${isSS3 ? 'SSS 3 Examination &amp; Logistics Schedule' : (isJSS3 ? 'JSS 3 BECE Fee Schedule' : 'Basic 6 / Primary 6 Exam Fee Schedule')}
               </span>
-              <span style="font-size:11px;color:#64748b">Click "Select" to quickly populate</span>
+              <button type="button" class="btn-sm" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:700;cursor:pointer" onclick="RichVineApp.openStudentExamFeesModal('${student.id}')">
+                <i class="fas fa-tags"></i> Discount / Edit Rates
+              </button>
             </div>
             ${itemsHtml}
           </div>`;
@@ -3261,34 +3492,6 @@ const RichVineApp = (() => {
         classFeesContainer.innerHTML = "";
       }
     }
-
-    const form = document.getElementById("payment-form");
-    if (form) form.reset();
-    document.getElementById("pay-student-id").value = studentId;
-
-    // Reset items container and add initial row
-    const itemsContainer = document.getElementById("payment-items-container");
-    if (itemsContainer) {
-      itemsContainer.innerHTML = "";
-      const isDayCare = /day\s*care|creche/i.test(student.currentClass);
-      addPaymentItemRow({ category: isDayCare ? "daycare_fee" : "school_fees" });
-    }
-
-    const cfg = RichVineDB.getConfig() || {};
-    const termSel = document.getElementById("pay-term");
-    if (termSel && cfg.currentTerm) termSel.value = cfg.currentTerm;
-    const sessSel = document.getElementById("pay-session");
-    if (sessSel) {
-      const sessions = RichVineDB.getAvailableSessions ? RichVineDB.getAvailableSessions() : [cfg.currentSession || "2026/2027"];
-      sessSel.innerHTML = [...new Set([cfg.currentSession || "2026/2027", ...sessions])].filter(s => s !== "All")
-        .map(s => `<option value="${s}">${s}</option>`).join("");
-      sessSel.value = cfg.currentSession || "2026/2027";
-    }
-    const dateEl = document.getElementById("pay-date");
-    if (dateEl) dateEl.value = new Date().toISOString().split("T")[0];
-
-    updatePaymentItemsSummary();
-    openModal("modal-record-payment");
   }
 
   let _isSubmittingPayment = false;
@@ -4129,10 +4332,19 @@ const RichVineApp = (() => {
     showToast(`✓ Expense record corrected successfully`, "success");
   }
 
-  function quickSelectPaymentCategory(categoryId) {
+  function quickSelectPaymentCategory(categoryId, customAmount) {
     const container = document.getElementById("payment-items-container");
     if (!container) return;
     const rows = container.querySelectorAll(".pay-item-row");
+    const applyOverride = (row) => {
+      if (row && customAmount !== undefined && customAmount !== null && Number(customAmount) >= 0) {
+        const amtInput = row.querySelector(".pay-item-amount");
+        if (amtInput) {
+          amtInput.value = Number(customAmount) > 0 ? formatAmount(Number(customAmount), true) : "";
+          updatePaymentItemsSummary();
+        }
+      }
+    };
     if (rows.length === 1) {
       const firstCat = rows[0].querySelector(".pay-item-category")?.value;
       const firstAmt = parseAmount(rows[0].querySelector(".pay-item-amount")?.value);
@@ -4140,6 +4352,7 @@ const RichVineApp = (() => {
         const catSel = rows[0].querySelector(".pay-item-category");
         catSel.value = categoryId;
         onPaymentItemCategoryChange(catSel);
+        applyOverride(rows[0]);
         rows[0].querySelector(".pay-item-amount")?.focus();
         return;
       }
@@ -4148,6 +4361,7 @@ const RichVineApp = (() => {
     setTimeout(() => {
       const allRows = container.querySelectorAll(".pay-item-row");
       const lastRow = allRows[allRows.length - 1];
+      applyOverride(lastRow);
       lastRow?.querySelector(".pay-item-amount")?.focus();
     }, 50);
   }
@@ -6504,6 +6718,12 @@ const RichVineApp = (() => {
     toggleExamConfigPanel,
     saveExternalExamConfig,
     onToggleUnpaidExamsInBill,
+    openStudentExamFeesModal,
+    onStudentExamOverrideInput,
+    waiveStudentExamItem,
+    resetStudentExamItem,
+    resetAllStudentExamItems,
+    saveStudentExamFees,
     openStudentUniqueItemsModal,
     addStudentUniqueItemRow,
     removeStudentUniqueItemRow,

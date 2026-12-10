@@ -493,6 +493,10 @@ class RichVineDB {
     const schedule = this.getExternalExamSchedule(cls, cfg);
     if (!schedule.length) return [];
 
+    const overrides = (student.externalExamOverrides && typeof student.externalExamOverrides === "object")
+      ? student.externalExamOverrides
+      : {};
+
     // Check across all student payments (so exam fees already paid in earlier terms stay cleared)
     const studentPayments = this.getPayments({ studentId: student.id });
     const manualUniqueNames = new Set(
@@ -502,20 +506,31 @@ class RichVineDB {
 
     const unpaid = [];
     schedule.forEach(item => {
-      if (!item.enabled || item.amount <= 0) return;
+      if (!item.enabled) return;
+      const defaultAmt = Number(item.amount) || 0;
+      const rawOv = overrides[item.id];
+      const hasOverride = rawOv !== undefined && rawOv !== null && rawOv !== "" && Number(rawOv) >= 0;
+      const targetAmt = hasOverride ? Math.max(0, Number(rawOv) || 0) : defaultAmt;
+      if (targetAmt <= 0) return;
       if (manualUniqueNames.has(item.name.trim().toLowerCase())) return;
       const paid = this.getStudentCatPaidTotal(studentPayments, { id: item.id, name: item.name });
-      const remaining = Math.max(0, Math.round((item.amount - paid) * 100) / 100);
+      const remaining = Math.max(0, Math.round((targetAmt - paid) * 100) / 100);
       if (remaining > 0) {
+        const isDiscounted = hasOverride && targetAmt < defaultAmt;
+        const suffix = paid > 0
+          ? (isDiscounted ? " (Discounted Bal)" : " (Unpaid Bal)")
+          : (isDiscounted ? " (Discounted)" : "");
         unpaid.push({
           categoryId: item.id,
-          name: paid > 0 ? `${item.name} (Unpaid Bal)` : item.name,
+          name: item.name + suffix,
           rawName: item.name,
           forClass: item.forClass,
-          expectedAmount: item.amount,
+          defaultAmount: defaultAmt,
+          expectedAmount: targetAmt,
           paidAmount: paid,
           amount: remaining,
           isPartial: paid > 0,
+          isDiscounted,
           isExternalExam: true
         });
       }

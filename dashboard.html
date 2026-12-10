@@ -4596,6 +4596,43 @@
   </div>
 </div>
 
+<!-- Per-Learner External Exam Fees & Discount Override Modal (Basic/Primary 6, JSS 3, SSS 3) -->
+<div class="modal-overlay hidden" id="modal-student-exam-fees" onclick="if(event.target===this)RichVineApp.closeModal('modal-student-exam-fees')">
+  <div class="modal-box modal-lg" style="max-width:min(95vw, 720px)">
+    <div class="modal-header" style="background:linear-gradient(135deg,#92400e 0%,#d97706 100%);color:#fff">
+      <div>
+        <h3 style="color:#fff;margin:0;font-size:15.5px;font-weight:800;display:flex;align-items:center;gap:8px">
+          <i class="fas fa-graduation-cap" style="color:#fef3c7"></i> Edit External Exam Bill &amp; Discounts
+        </h3>
+        <div id="sef-student-meta" style="font-size:11.5px;color:#fef3c7;margin-top:2px">Learner — Class</div>
+      </div>
+      <button type="button" class="modal-close" aria-label="Close modal" style="color:#fff;background:rgba(255,255,255,0.18)" onclick="RichVineApp.closeModal('modal-student-exam-fees')">&times;</button>
+    </div>
+    <div class="modal-body" style="padding:16px 20px">
+      <input type="hidden" id="sef-student-id">
+      <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 12px;font-size:12px;color:#78350f;margin-bottom:12px;line-height:1.45">
+        <i class="fas fa-tags" style="color:#d97706"></i> &nbsp;Edit any external exam fee amount below for <b>this learner only</b> (for example, to grant a <b>discount</b> or <b>₦0 waiver</b>). Remaining unpaid balances appear automatically on their Next Term Bill.
+      </div>
+      <div id="sef-items-container" style="display:flex;flex-direction:column;gap:8px"></div>
+      <div id="sef-summary" style="margin-top:12px;padding:10px 14px;background:#fefce8;border:1px solid #fde047;border-radius:8px;font-size:12.5px;font-weight:700;color:#854d0e;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <span>Total Unpaid Exam Bill Remaining:</span>
+        <span style="font-size:15px;font-weight:900">₦0.00</span>
+      </div>
+    </div>
+    <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <button type="button" class="btn-secondary" style="color:#b45309;border-color:#fde68a" onclick="RichVineApp.resetAllStudentExamItems()">
+        <i class="fas fa-undo"></i> Reset All to Class Default
+      </button>
+      <div style="display:flex;gap:8px;flex:1;justify-content:flex-end">
+        <button type="button" class="btn-secondary" onclick="RichVineApp.closeModal('modal-student-exam-fees')">Cancel</button>
+        <button type="button" class="btn-primary" style="background:#b45309;border-color:#b45309" onclick="RichVineApp.saveStudentExamFees()">
+          <i class="fas fa-save"></i> Save Exam Bill / Discount
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- In-app Confirm Dialog -->
 <div id="modal-confirm" class="confirm-overlay modal-overlay hidden" >
   <div class="confirm-box">
@@ -4723,11 +4760,11 @@
 <div id="toast" class="toast"></div>
 
 <!-- ═══════════════ SCRIPTS ═══════════════ -->
-<script src="js/data.js?v=20261210_v33_external_exams_bill"></script>
-<script src="js/auth.js?v=20261210_v33_external_exams_bill"></script>
-<script src="js/reports.js?v=20261210_v33_external_exams_bill"></script>
-<script src="js/app.js?v=20261210_v33_external_exams_bill"></script>
-<script type="module" src="js/firebase-config.js?v=20261210_v33_external_exams_bill"></script>
+<script src="js/data.js?v=20261210_v34_exam_discount_overrides"></script>
+<script src="js/auth.js?v=20261210_v34_exam_discount_overrides"></script>
+<script src="js/reports.js?v=20261210_v34_exam_discount_overrides"></script>
+<script src="js/app.js?v=20261210_v34_exam_discount_overrides"></script>
+<script type="module" src="js/firebase-config.js?v=20261210_v34_exam_discount_overrides"></script>
 <script type="module">
   window.addEventListener("DOMContentLoaded", () => {
     // ── Firebase init & Realtime Listeners ──────────────────────────────
